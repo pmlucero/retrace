@@ -140,7 +140,7 @@ func newTestSession(t *testing.T) (Config, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	return Config{Logger: slog.New(slog.DiscardHandler), Stdout: io.Discard, Stderr: io.Discard, Listener: ln, Handler: http.NotFoundHandler(), Cassette: c, Writer: w, ID: "s", Mode: "record", StartMsg: "recording"}, path
+	return Config{Logger: slog.New(slog.DiscardHandler), Stdout: io.Discard, Stderr: io.Discard, Listener: ln, Handler: http.NotFoundHandler(), Cassette: c, Writer: w, ID: "s", Mode: cassette.ModeRecord, StartMsg: "recording"}, path
 }
 
 func TestRunRunsTheAgentInCwd(t *testing.T) {
@@ -332,7 +332,7 @@ func TestRunTerminatesTheAgentOnAMiss(t *testing.T) {
 func ptr(n int) *int { return &n }
 
 func TestAgentEnv(t *testing.T) {
-	got := agentEnv("http://127.0.0.1:1", "s1", "exact", []string{"orders-db"})
+	got := agentEnv("http://127.0.0.1:1", "s1", cassette.ModeExact, []string{"orders-db"})
 	want := map[string]string{
 		"ANTHROPIC_BASE_URL":        "http://127.0.0.1:1/llm/anthropic",
 		"RETRACE_SESSION_ID":        "s1",

@@ -37,16 +37,16 @@ func testCanonicalize(body []byte) []byte { return body }
 
 func testFingerprint(body []byte) string { return match.Fingerprint(testCanonicalize(body)) }
 
-func newCassette(t *testing.T, mode string) *cassette.Cassette {
+func newCassette(t *testing.T, mode cassette.Mode) *cassette.Cassette {
 	t.Helper()
 	ctx := context.Background()
-	c, err := cassette.Create(ctx, filepath.Join(t.TempDir(), mode+".cassette"))
+	c, err := cassette.Create(ctx, filepath.Join(t.TempDir(), string(mode)+".cassette"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	err = c.Write(ctx, func(tx *cassette.Tx) error {
-		return tx.InsertSession(ctx, cassette.Session{ID: mode, Mode: cassette.Mode(mode), Status: "recording",
+		return tx.InsertSession(ctx, cassette.Session{ID: string(mode), Mode: mode, Status: "recording",
 			CreatedAt: time.Now(), Command: []string{"agent"}, Cwd: "/", OnMiss: "strict", RetraceVersion: "dev"})
 	})
 	if err != nil {
@@ -60,7 +60,7 @@ func newCassette(t *testing.T, mode string) *cassette.Cassette {
 func sourceCassette(t *testing.T, recs ...recorded) *cassette.Cassette {
 	t.Helper()
 	ctx := context.Background()
-	c := newCassette(t, "record")
+	c := newCassette(t, cassette.ModeRecord)
 	err := c.Write(ctx, func(tx *cassette.Tx) error {
 		for i, r := range recs {
 			id := int64(i + 1)
@@ -140,7 +140,7 @@ func newReplayHarness(t *testing.T, src *cassette.Cassette, rules *redact.Rules,
 		}
 		return testFingerprint(b), true
 	})
-	out := newCassette(t, "exact")
+	out := newCassette(t, cassette.ModeExact)
 	w, err := cassette.NewWriter(ctx, out, cassette.WriterOptions{})
 	if err != nil {
 		t.Fatal(err)

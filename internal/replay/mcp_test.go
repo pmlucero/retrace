@@ -41,7 +41,7 @@ func mcpFingerprint(body []byte) string { return match.Fingerprint(mcpCanonicali
 func mcpSourceCassette(t *testing.T, recs ...mcpRecorded) *cassette.Cassette {
 	t.Helper()
 	ctx := context.Background()
-	c := newCassette(t, "record")
+	c := newCassette(t, cassette.ModeRecord)
 	err := c.Write(ctx, func(tx *cassette.Tx) error {
 		for i, r := range recs {
 			id := int64(i + 1)
@@ -136,7 +136,7 @@ func newMCPHarness(t *testing.T, src *cassette.Cassette, rules *redact.Rules) *m
 		}
 		return mcpFingerprint(b), true
 	})
-	out := newCassette(t, "exact")
+	out := newCassette(t, cassette.ModeExact)
 	w, err := cassette.NewWriter(ctx, out, cassette.WriterOptions{})
 	if err != nil {
 		t.Fatal(err)

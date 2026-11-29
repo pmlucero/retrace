@@ -212,7 +212,7 @@ func Execute(ctx context.Context, env Env, plan *Plan, target Target) (Result, e
 		Cassette: c,
 		Writer:   w,
 		ID:       id,
-		Mode:     string(p.Mode),
+		Mode:     p.Mode,
 		StartMsg: "replaying " + p.Source,
 		MCP:      plan.servers,
 		Command:  p.Command,

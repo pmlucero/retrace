@@ -40,7 +40,7 @@ func TestExactConnectionLimits(t *testing.T) {
 			}
 			return testFingerprint(b), true
 		})
-		out := newCassette(t, "exact")
+		out := newCassette(t, cassette.ModeExact)
 		w, err := cassette.NewWriter(ctx, out, cassette.WriterOptions{})
 		if err != nil {
 			t.Fatal(err)

@@ -245,7 +245,7 @@ func runRecord(ctx context.Context, env *Env, args []string) int {
 		Cassette: c,
 		Writer:   w,
 		ID:       id,
-		Mode:     string(cassette.ModeRecord),
+		Mode:     cassette.ModeRecord,
 		StartMsg: "recording",
 		MCP:      names,
 		Command:  opts.command,

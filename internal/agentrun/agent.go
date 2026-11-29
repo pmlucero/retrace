@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pmlucero/retrace/internal/cassette"
 )
 
 // interruptGrace is how long retrace waits after SIGINT before forwarding it:
@@ -139,11 +141,11 @@ func mcpEnvName(name string) string {
 
 // agentEnv returns the variables injected into the agent (spec §3.2), for a
 // proxy listening at base.
-func agentEnv(base, id, mode string, mcp []string) map[string]string {
+func agentEnv(base, id string, mode cassette.Mode, mcp []string) map[string]string {
 	vars := map[string]string{
 		"ANTHROPIC_BASE_URL": base + "/llm/anthropic",
 		"RETRACE_SESSION_ID": id,
-		"RETRACE_MODE":       mode,
+		"RETRACE_MODE":       string(mode),
 	}
 	for _, name := range mcp {
 		vars[mcpEnvName(name)] = base + "/mcp/" + name
