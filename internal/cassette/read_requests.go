@@ -19,7 +19,7 @@ type InteractionFilter struct {
 // with the arguments of filterArgs. It is constant, so that no SQL is built
 // from values.
 const filterClause = ` WHERE (? = '' OR i.channel = ?) AND (? = '' OR i.http_method = ?)
-	AND (? = 0 OR i.upstream IN (SELECT value FROM json_each(?))) ORDER BY i.id`
+	AND (? = 0 OR i.upstream IN (SELECT value FROM json_each(?)))`
 
 func (f InteractionFilter) args() ([]any, error) {
 	upstreams, err := json.Marshal(f.Upstreams)
@@ -32,7 +32,7 @@ func (f InteractionFilter) args() ([]any, error) {
 // InteractionsFiltered returns the interactions that match f, in arrival
 // order.
 func (c *Cassette) InteractionsFiltered(ctx context.Context, f InteractionFilter) ([]Interaction, error) {
-	reqs, err := c.queryInteractions(ctx, f, false)
+	reqs, err := c.queryInteractions(ctx, f, false, 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -55,24 +55,62 @@ type InteractionWithRequest struct {
 	RequestErr error
 }
 
-// InteractionsWithRequests returns the interactions that match f, in arrival
-// order, with their request bodies, in one query instead of one Blob call
-// per interaction. It holds every returned body in memory at once.
-func (c *Cassette) InteractionsWithRequests(ctx context.Context, f InteractionFilter) ([]InteractionWithRequest, error) {
-	return c.queryInteractions(ctx, f, true)
+// requestPageSize is how many interactions, with their request bodies, one
+// query of EachInteractionWithRequest reads. A variable so that tests can
+// lower it.
+var requestPageSize = 256
+
+// EachInteractionWithRequest calls fn for each interaction that matches f, in
+// arrival order, with its request body. It reads the bodies with a JOIN, one
+// page of requestPageSize interactions per query, instead of one Blob call per
+// interaction, so at most one page of bodies is held in memory at once, and fn
+// must not keep Request beyond its call if it wants that bound to hold.
+//
+// A page is read completely and its rows are closed before fn runs, so fn may
+// call other methods of the cassette. The iteration stops at the first error
+// of fn, which is returned as is.
+func (c *Cassette) EachInteractionWithRequest(ctx context.Context, f InteractionFilter, fn func(InteractionWithRequest) error) error {
+	var after int64
+	for {
+		page, err := c.requestPage(ctx, f, after)
+		if err != nil {
+			return err
+		}
+		for _, r := range page {
+			if err := fn(r); err != nil {
+				return err
+			}
+		}
+		if len(page) < requestPageSize {
+			return nil
+		}
+		after = page[len(page)-1].ID
+	}
 }
 
-func (c *Cassette) queryInteractions(ctx context.Context, f InteractionFilter, withRequests bool) ([]InteractionWithRequest, error) {
+// requestPage reads the interactions that match f with an id above after, in
+// id order, at most requestPageSize.
+func (c *Cassette) requestPage(ctx context.Context, f InteractionFilter, after int64) ([]InteractionWithRequest, error) {
+	return c.queryInteractions(ctx, f, true, after, requestPageSize)
+}
+
+// queryInteractions reads the interactions that match f with an id above
+// after, in id order, at most limit of them (all when limit is 0).
+func (c *Cassette) queryInteractions(ctx context.Context, f InteractionFilter, withRequests bool, after int64, limit int) ([]InteractionWithRequest, error) {
 	query := `SELECT ` + interactionColumns + ` FROM interactions i` + filterClause
 	if withRequests {
 		query = `SELECT ` + interactionColumns + `, b.sha256, b.data FROM interactions i
 			LEFT JOIN blobs b ON b.sha256 = i.request_blob` + filterClause
 	}
+	query += ` AND i.id > ? ORDER BY i.id LIMIT ?`
 	args, err := f.args()
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.db.QueryContext(ctx, query, args...)
+	if limit == 0 {
+		limit = -1 // SQLite: no limit
+	}
+	rows, err := c.db.QueryContext(ctx, query, append(args, after, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("reading interactions of %s: %w", c.path, err)
 	}

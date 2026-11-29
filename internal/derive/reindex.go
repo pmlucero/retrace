@@ -52,15 +52,11 @@ func Reindex(ctx context.Context, c *cassette.Cassette) (ReindexResult, error) {
 	if s.DeriverVersion > Version {
 		return ReindexResult{}, fmt.Errorf("reindexing %s (deriver v%d, this retrace has v%d): %w", s.ID, s.DeriverVersion, Version, ErrNewerDeriver)
 	}
-	reqs, err := c.InteractionsWithRequests(ctx, cassette.InteractionFilter{})
+	interactions, err := c.Interactions(ctx)
 	if err != nil {
 		return ReindexResult{}, fmt.Errorf("reindexing %s: %w", s.ID, err)
 	}
-	interactions := make([]cassette.Interaction, len(reqs))
-	for i, r := range reqs {
-		interactions[i] = r.Interaction
-	}
-	derived, err := deriveAll(ctx, c, interactions, reqs)
+	derived, err := deriveAll(ctx, c, interactions)
 	if err != nil {
 		return ReindexResult{}, fmt.Errorf("reindexing %s: %w", s.ID, err)
 	}
@@ -109,29 +105,23 @@ func incomplete(interactions []cassette.Interaction) int {
 }
 
 // deriveAll runs a Deriver over interactions of c in the order the recording
-// handled them, and returns the events in seq order from 1. reqs holds the
-// request bodies of interactions, in the same order.
-func deriveAll(ctx context.Context, c *cassette.Cassette, interactions []cassette.Interaction,
-	reqs []cassette.InteractionWithRequest) ([]cassette.Event, error) {
+// handled them, and returns the events in seq order from 1.
+func deriveAll(ctx context.Context, c *cassette.Cassette, interactions []cassette.Interaction) ([]cassette.Event, error) {
 	var events []cassette.Event
 	emit := func(e cassette.Event) int64 {
 		e.Seq = int64(len(events) + 1)
 		events = append(events, e)
 		return e.Seq
 	}
-	byID := make(map[int64]*cassette.InteractionWithRequest, len(reqs))
-	for i := range reqs {
-		byID[reqs[i].ID] = &reqs[i]
-	}
 	d := New()
 	for _, step := range recordingOrder(interactions) {
 		in := step.in
 		if !step.complete {
-			r := byID[in.ID] // never nil: reqs and interactions come from the same read
-			if r.RequestErr != nil {
-				return nil, fmt.Errorf("interaction %d: %w", in.ID, r.RequestErr)
+			request, err := blob(ctx, c, in.RequestBlob)
+			if err != nil {
+				return nil, fmt.Errorf("interaction %d: %w", in.ID, err)
 			}
-			d.Begin(*in, r.Request, emit)
+			d.Begin(*in, request, emit)
 			continue
 		}
 		if in.Streamed {
