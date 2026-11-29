@@ -66,6 +66,10 @@ var requestPageSize = 256
 // interaction, so at most one page of bodies is held in memory at once, and fn
 // must not keep Request beyond its call if it wants that bound to hold.
 //
+// The bound is a number of bodies, not of bytes: a page of large LLM
+// requests can still be large. Pages are separate queries, so the cassette
+// must not be written during the read.
+//
 // A page is read completely and its rows are closed before fn runs, so fn may
 // call other methods of the cassette. The iteration stops at the first error
 // of fn, which is returned as is.

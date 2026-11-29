@@ -67,10 +67,10 @@ func requestsCassette(t *testing.T) *Cassette {
 	return c
 }
 
-func collect(t *testing.T, c *Cassette, f InteractionFilter) []InteractionWithRequest {
+func collect(ctx context.Context, t *testing.T, c *Cassette, f InteractionFilter) []InteractionWithRequest {
 	t.Helper()
 	var out []InteractionWithRequest
-	err := c.EachInteractionWithRequest(context.Background(), f, func(r InteractionWithRequest) error {
+	err := c.EachInteractionWithRequest(ctx, f, func(r InteractionWithRequest) error {
 		out = append(out, r)
 		return nil
 	})
@@ -98,7 +98,7 @@ func TestEachInteractionWithRequestMatchesBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := collect(t, c, InteractionFilter{})
+	got := collect(ctx, t, c, InteractionFilter{})
 	if len(got) != len(all) {
 		t.Fatalf("got %d interactions, want %d", len(got), len(all))
 	}
@@ -155,7 +155,7 @@ func TestInteractionFilter(t *testing.T) {
 			if got := idsOf(ins); !slices.Equal(got, tc.want) {
 				t.Errorf("InteractionsFiltered ids = %v, want %v", got, tc.want)
 			}
-			reqs := collect(t, c, tc.f)
+			reqs := collect(ctx, t, c, tc.f)
 			got := make([]int64, len(reqs))
 			for i, r := range reqs {
 				got[i] = r.ID
@@ -227,7 +227,7 @@ func TestEachInteractionWithRequestPages(t *testing.T) {
 				}
 			}
 			c := pagedCassette(t, n, gone...)
-			got := collect(t, c, InteractionFilter{})
+			got := collect(context.Background(), t, c, InteractionFilter{})
 			if len(got) != n {
 				t.Fatalf("got %d interactions, want %d", len(got), n)
 			}
