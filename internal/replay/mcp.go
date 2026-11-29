@@ -89,7 +89,7 @@ func (h *MCPHandler) Diverged() <-chan struct{} { return h.rc.divergence.Done() 
 // ServeHTTP answers r from the cassette, or as a cassette miss.
 func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := h.rc.clock.Now()
-	body, ok := httpx.ReadBody(w, r, h.rc.log, mcpChannel) // spec §3.6
+	body, ok := httpx.ReadBody(w, r, h.rc.log, httpx.RouteMCP) // spec §3.6
 	if !ok {
 		return
 	}
