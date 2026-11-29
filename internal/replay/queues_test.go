@@ -20,7 +20,7 @@ import (
 func queuesSource(t *testing.T) *cassette.Cassette {
 	t.Helper()
 	ctx := context.Background()
-	c := newCassette(t, "record")
+	c := newCassette(t, cassette.ModeRecord)
 	type rec struct {
 		channel, upstream, method, body string
 	}

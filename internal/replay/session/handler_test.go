@@ -22,7 +22,7 @@ import (
 
 // routesFor returns Routes over an empty source cassette and a new session
 // to record into.
-func routesFor(t *testing.T, mode string) Routes {
+func routesFor(t *testing.T, mode cassette.Mode) Routes {
 	t.Helper()
 	ctx := context.Background()
 	open := func(name string) *cassette.Cassette {
@@ -32,7 +32,7 @@ func routesFor(t *testing.T, mode string) Routes {
 		}
 		t.Cleanup(func() { _ = c.Close() })
 		err = c.Write(ctx, func(tx *cassette.Tx) error {
-			return tx.InsertSession(ctx, cassette.Session{ID: name, Mode: cassette.Mode(mode), Status: "recording",
+			return tx.InsertSession(ctx, cassette.Session{ID: name, Mode: mode, Status: "recording",
 				CreatedAt: time.Now(), Command: []string{"agent"}, Cwd: "/", OnMiss: "strict", RetraceVersion: "dev"})
 		})
 		if err != nil {
@@ -50,7 +50,7 @@ func routesFor(t *testing.T, mode string) Routes {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Routes{Mode: cassette.Mode(mode), Src: src, Queues: qs, Rules: redact.NewRules(nil, nil), Writer: w, Divergence: replay.NewDivergence(),
+	return Routes{Mode: mode, Src: src, Queues: qs, Rules: redact.NewRules(nil, nil), Writer: w, Divergence: replay.NewDivergence(),
 		Strategy: replay.Strict{}, LLMCanonicalize: anthropic.Canonicalize, MCPCanonicalize: mcp.Canonicalize}
 }
 
@@ -76,7 +76,7 @@ func TestHandlerRoutesMCPByServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := routesFor(t, "live-tools")
+	rt := routesFor(t, cassette.ModeLiveTools)
 	rt.Live = []LiveServer{{Name: "b", Target: target}}
 	rt.Replayed = []string{"a"}
 	h := Handler(rt)
@@ -113,7 +113,7 @@ func TestHandlerSwapModelForwardsTheLLM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := routesFor(t, "swap-model")
+	rt := routesFor(t, cassette.ModeSwapModel)
 	rt.Anthropic, rt.Model = target, "model-b"
 	rec := post(t, Handler(rt), "/llm/anthropic/v1/messages", `{"model":"model-a","messages":[]}`)
 	if rec.Code != http.StatusOK {
@@ -137,7 +137,7 @@ func TestHandlerExactAnswersTheLLMFromTheCassette(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := routesFor(t, "exact")
+	rt := routesFor(t, cassette.ModeExact)
 	rt.Anthropic = target
 	rt.Live = []LiveServer{{Name: "b", Target: target}}
 	rec := post(t, Handler(rt), "/llm/anthropic/v1/messages", `{"model":"m","messages":[]}`)

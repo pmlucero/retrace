@@ -39,7 +39,7 @@ type Config struct {
 	Cassette *cassette.Cassette // closed by Run
 	Writer   *cassette.Writer   // closed by Run with the session's end
 	ID       string             // RETRACE_SESSION_ID
-	Mode     string             // RETRACE_MODE
+	Mode     cassette.Mode      // RETRACE_MODE
 	StartMsg string             // logged when the session starts, e.g. "recording"
 	MCP      []string           // registered MCP server names
 	Command  []string           // the agent command; an empty one fails the session
