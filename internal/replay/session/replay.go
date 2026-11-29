@@ -70,6 +70,8 @@ type Plan struct {
 	replayed []string     // the servers answered from the cassette
 	queues   replay.QueueSet
 	strategy replay.DivergenceStrategy
+	llmCanon func([]byte) []byte                     // the LLM canonicalizer, resolved once for queues and routes
+	mcpCanon func(server string, body []byte) []byte // the MCP canonicalizer, likewise
 }
 
 // Prepare resolves the inputs of a replay of src, whose session row is sess.
@@ -98,16 +100,18 @@ func Prepare(ctx context.Context, src *cassette.Cassette, sess cassette.Session,
 		}
 		replayed = nil
 	}
-	var llm func([]byte) []byte
+	llmCanon, mcpCanon := anthropic.Canonicalize, mcp.Canonicalize
+	var queued func([]byte) []byte // nil: swap-model does not queue the LLM
 	if p.Mode.QueuesLLM() {
-		llm = anthropic.Canonicalize
+		queued = llmCanon
 	}
-	queues, err := replay.BuildQueues(ctx, src, llm, replayed, mcp.Canonicalize)
+	queues, err := replay.BuildQueues(ctx, src, queued, replayed, mcpCanon)
 	if err != nil {
 		return nil, &PrepareError{Msg: "cannot read the recorded interactions", Attrs: []any{"session", p.Source, "error", err}}
 	}
 	return &Plan{
 		params: p, src: src, srcSess: sess, rules: rules, servers: servers, live: live, replayed: replayed, queues: queues, strategy: strategy,
+		llmCanon: llmCanon, mcpCanon: mcpCanon,
 	}, nil
 }
 
@@ -197,7 +201,7 @@ func Execute(ctx context.Context, env Env, plan *Plan, target Target) (Result, e
 		Mode: p.Mode, Src: plan.src, Queues: plan.queues, Rules: plan.rules, Writer: w, Divergence: divergence,
 		Strategy: strategy, Log: log, Opts: replay.Options{Realtime: p.Realtime},
 		Anthropic: p.Anthropic, Model: p.Model, Live: plan.live, Replayed: plan.replayed,
-		LLMCanonicalize: anthropic.Canonicalize, MCPCanonicalize: mcp.Canonicalize,
+		LLMCanonicalize: plan.llmCanon, MCPCanonicalize: plan.mcpCanon,
 	})
 	path := c.Path()
 	res, err := agentrun.Run(ctx, agentrun.Config{
