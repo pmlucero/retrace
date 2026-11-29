@@ -107,7 +107,7 @@ func toolPtr(tool string) *string {
 	if tool == "" {
 		return nil
 	}
-	return &tool
+	return validUTF8Ptr(&tool)
 }
 
 // writeJSON writes the JSON output (spec §9.9.7): the same information as
@@ -116,7 +116,7 @@ func (r checkReport) writeJSON(w io.Writer) error {
 	sessions, replays, cost := r.tally()
 	doc := checkDocument{
 		FormatVersion: checkFormatVersion,
-		Mode:          string(r.mode),
+		Mode:          validUTF8(string(r.mode)),
 		Repeat:        r.repeat,
 		CorpusSize:    len(r.sessions),
 		Interrupted:   r.interrupted,
@@ -129,32 +129,32 @@ func (r checkReport) writeJSON(w io.Writer) error {
 		Sessions:   []checkSessionJSON{},
 	}
 	if r.model != "" {
-		doc.Model = &r.model
+		doc.Model = validUTF8Ptr(&r.model)
 	}
 	if r.out != "" {
-		doc.Out = &r.out
+		doc.Out = validUTF8Ptr(&r.out)
 	}
 	if r.budgetMax > 0 {
 		doc.Budget = &checkBudgetJSON{Max: r.budgetMax, Estimate: r.budgetEstimate, Refused: r.budgetRefused, Skipped: r.budgetSkipped()}
 	}
 	for _, g := range r.divergedGroups() {
-		doc.DivergedAt = append(doc.DivergedAt, checkCorpusJSON{Kind: g.kind, Tool: toolPtr(g.tool), Sessions: g.sessions})
+		doc.DivergedAt = append(doc.DivergedAt, checkCorpusJSON{Kind: validUTF8(g.kind), Tool: toolPtr(g.tool), Sessions: g.sessions})
 	}
 	for _, s := range r.sessions {
 		sj := checkSessionJSON{
-			ID: s.id, Outcome: s.outcome(), Counts: countsJSON(s.count),
+			ID: validUTF8(s.id), Outcome: s.outcome(), Counts: countsJSON(s.count),
 			DivergencePoints: []checkPointJSON{}, TextDifferences: s.textSteps(), Replays: []checkReplayJSON{},
 		}
 		if sj.TextDifferences == nil {
 			sj.TextDifferences = []int{}
 		}
 		for _, g := range s.pointGroups() {
-			sj.DivergencePoints = append(sj.DivergencePoints, checkPointJSON{Step: g.step, Kind: g.kind, Tool: toolPtr(g.tool), Replays: g.replays})
+			sj.DivergencePoints = append(sj.DivergencePoints, checkPointJSON{Step: g.step, Kind: validUTF8(g.kind), Tool: toolPtr(g.tool), Replays: g.replays})
 		}
 		for _, rep := range s.replays {
-			rj := checkReplayJSON{ID: rep.id, Outcome: rep.outcome, Cost: costJSON(rep.totals), Divergence: pointJSON(rep.point)}
+			rj := checkReplayJSON{ID: validUTF8(rep.id), Outcome: rep.outcome, Cost: costJSON(rep.totals), Divergence: pointJSON(rep.point)}
 			if rep.reason != "" {
-				rj.Reason = &rep.reason
+				rj.Reason = validUTF8Ptr(&rep.reason)
 			}
 			sj.Replays = append(sj.Replays, rj)
 		}

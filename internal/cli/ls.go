@@ -214,10 +214,23 @@ func newLsEntry(s cassette.Session, t summary.Totals) lsEntry {
 	return e
 }
 
+// validLsEntry replaces invalid UTF-8 in the strings of e, so the output does
+// not depend on the Go version (spec §9.5, §9.6). It does not modify the
+// slice that e.Models shares with its source.
+func validLsEntry(e lsEntry) lsEntry {
+	e.ID, e.Mode, e.Status = validUTF8(e.ID), validUTF8(e.Mode), validUTF8(e.Status)
+	e.ParentSessionID = validUTF8Ptr(e.ParentSessionID)
+	e.Models = slices.Clone(e.Models)
+	for i, m := range e.Models {
+		e.Models[i] = validUTF8(m)
+	}
+	return e
+}
+
 func writeLsJSON(w io.Writer, sessions []listed) error {
 	entries := make([]lsEntry, 0, len(sessions))
 	for _, l := range sessions {
-		entries = append(entries, newLsEntry(l.session, l.totals))
+		entries = append(entries, validLsEntry(newLsEntry(l.session, l.totals)))
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
