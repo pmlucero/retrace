@@ -143,10 +143,8 @@ func parseCheckFlags(env *Env, args []string) (checkOptions, int, bool) {
 		return usage("--anthropic-upstream is only used with --model: the LLM is answered from the cassette")
 	case len(ro.mcp) > 0 && !ro.mode().ForwardsMCP():
 		return usage("--mcp is only used with --tools live: MCP is answered from the cassette")
-	case reservedStrategies[ro.onMiss]:
-		return usage(fmt.Sprintf("--on-miss %s is not implemented in this version", ro.onMiss))
-	case ro.onMiss != "strict":
-		return usage(fmt.Sprintf("--on-miss %q: want strict", ro.onMiss))
+	case onMissError(ro.onMiss) != "":
+		return usage(onMissError(ro.onMiss))
 	case ro.grace < 0:
 		return usage(fmt.Sprintf("--grace %s: want a duration of 0 or more", ro.grace))
 	case opts.timeout < 0:

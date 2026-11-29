@@ -244,23 +244,6 @@ func unsafeRune(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }
 
-// parseWithPositional parses a command's flags around its positional
-// arguments, which flag.Parse would stop at: `show <id> --json` and
-// `show --json <id>` are the same. It returns ok=false with the exit code
-// when parsing ends the command.
-func parseWithPositional(fs *flag.FlagSet, args []string, env *Env) (positional []string, code int, ok bool) {
-	for {
-		if code, ok := parseCommandFlags(fs, args, env); !ok {
-			return nil, code, false
-		}
-		if fs.NArg() == 0 {
-			return positional, 0, true
-		}
-		positional = append(positional, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
-}
-
 // showArguments renders arguments as compact JSON cut after
 // showArgumentRunes runes (spec §9.6). Stored bytes that are not JSON, which
 // a valid cassette never holds, are cut the same way. Either goes through

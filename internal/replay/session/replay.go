@@ -51,6 +51,7 @@ type Params struct {
 	MCP           []mcpmeta.Server
 	Realtime      bool
 	Grace         time.Duration
+	OnMiss        string // the --on-miss value, resolved by replay.StrategyByName
 
 	// ParseURL validates an MCP server URL as the flags do, and Printable
 	// makes cassette text safe to print in an error message.
@@ -68,6 +69,7 @@ type Plan struct {
 	live     []LiveServer // the servers that live-tools forwards to
 	replayed []string     // the servers answered from the cassette
 	queues   replay.QueueSet
+	strategy replay.DivergenceStrategy
 }
 
 // Prepare resolves the inputs of a replay of src, whose session row is sess.
@@ -77,6 +79,10 @@ func Prepare(ctx context.Context, src *cassette.Cassette, sess cassette.Session,
 	rules, err := redact.RulesFromMetadata(sess.Redaction, p.RedactHeaders...) // spec §4.4
 	if err != nil {
 		return nil, &PrepareError{Msg: "cannot read the session's redaction rules", Attrs: []any{"session", p.Source, "error", err}}
+	}
+	strategy, err := replay.StrategyByName(p.OnMiss)
+	if err != nil {
+		return nil, UsagePrepareError(fmt.Errorf("--on-miss: %w", err))
 	}
 	servers, err := mcpmeta.Names(sess.MCPServers)
 	if err != nil {
@@ -101,7 +107,7 @@ func Prepare(ctx context.Context, src *cassette.Cassette, sess cassette.Session,
 		return nil, &PrepareError{Msg: "cannot read the recorded interactions", Attrs: []any{"session", p.Source, "error", err}}
 	}
 	return &Plan{
-		params: p, src: src, srcSess: sess, rules: rules, servers: servers, live: live, replayed: replayed, queues: queues,
+		params: p, src: src, srcSess: sess, rules: rules, servers: servers, live: live, replayed: replayed, queues: queues, strategy: strategy,
 	}, nil
 }
 
@@ -155,7 +161,7 @@ func Execute(ctx context.Context, env Env, plan *Plan, target Target) (Result, e
 	}
 	defer ln.Close()
 
-	strategy := replay.Strict{} // the only one the flags accept (spec §6.3)
+	strategy := plan.strategy
 	var modelOverride *string
 	if p.Mode.ForwardsLLM() {
 		modelOverride = &p.Model

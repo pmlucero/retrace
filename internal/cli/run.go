@@ -11,6 +11,7 @@ import (
 
 	"github.com/pmlucero/retrace/internal/cassette"
 	"github.com/pmlucero/retrace/internal/mcpmeta"
+	"github.com/pmlucero/retrace/internal/replay"
 	"github.com/pmlucero/retrace/internal/replay/session"
 )
 
@@ -76,8 +77,18 @@ func (o runOptions) mode() cassette.Mode {
 	return cassette.ModeExact
 }
 
-// reservedStrategies are accepted by the parser and rejected (spec §6.3).
-var reservedStrategies = map[string]bool{"fallthrough": true, "nearest-match": true, "llm-stub": true}
+// onMissError returns the usage message for an --on-miss value that selects
+// no implemented strategy, or "" for one that does.
+func onMissError(name string) string {
+	_, err := replay.StrategyByName(name)
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, replay.ErrNotImplemented):
+		return fmt.Sprintf("--on-miss %s is not implemented in this version", name)
+	}
+	return fmt.Sprintf("--on-miss %q: want strict", name)
+}
 
 func parseRunFlags(env *Env, args []string) (runOptions, int, bool) {
 	var opts runOptions
@@ -149,10 +160,8 @@ func parseRunFlags(env *Env, args []string) (runOptions, int, bool) {
 		return opts, usageError(env.Stderr, "--anthropic-upstream is only used with --model: the LLM is answered from the cassette"), false
 	case len(opts.mcp) > 0 && !opts.mode().ForwardsMCP():
 		return opts, usageError(env.Stderr, "--mcp is only used with --tools live: MCP is answered from the cassette"), false
-	case reservedStrategies[opts.onMiss]:
-		return opts, usageError(env.Stderr, fmt.Sprintf("--on-miss %s is not implemented in this version", opts.onMiss)), false
-	case opts.onMiss != "strict":
-		return opts, usageError(env.Stderr, fmt.Sprintf("--on-miss %q: want strict", opts.onMiss)), false
+	case onMissError(opts.onMiss) != "":
+		return opts, usageError(env.Stderr, onMissError(opts.onMiss)), false
 	case opts.grace < 0:
 		return opts, usageError(env.Stderr, fmt.Sprintf("--grace %s: want a duration of 0 or more", opts.grace)), false
 	}
