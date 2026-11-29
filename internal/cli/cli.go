@@ -53,6 +53,11 @@ type Env struct {
 	// insertSession replaces how a new cassette's session row is written; nil
 	// uses the default. Tests set it to make the insert fail.
 	insertSession session.InsertFunc
+
+	// afterReplay is called by check with the path of a replay's cassette
+	// once its agent has run; nil does nothing. Tests set it to make the
+	// replay unreadable.
+	afterReplay func(path string)
 }
 
 // command is one retrace subcommand. run returns the process exit code.
