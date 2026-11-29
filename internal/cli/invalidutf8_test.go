@@ -9,6 +9,7 @@ import (
 	"github.com/pmlucero/retrace/internal/cassette"
 	"github.com/pmlucero/retrace/internal/diff"
 	"github.com/pmlucero/retrace/internal/divergence"
+	"github.com/pmlucero/retrace/internal/summary"
 )
 
 // rawFFFD is U+FFFD as UTF-8. encoding/json writes an invalid byte as the
@@ -101,5 +102,61 @@ func TestDiffJSONSanitizeKeepsInput(t *testing.T) {
 	_ = sessionJSON(side)
 	if *side.session.ParentSessionID != bad || side.totals.Models[0] != bad {
 		t.Error("sessionJSON changed its input")
+	}
+}
+
+// AC-17, spec §9.5: invalid UTF-8 in ls --json is replaced by U+FFFD, as a
+// raw rune, whatever the Go version. A run of invalid bytes is one U+FFFD.
+func TestLsJSONInvalidUTF8(t *testing.T) {
+	run := "a\xff\xfe\xfdb" // one run, so one U+FFFD
+	s := cassette.Session{ID: "id" + run, Mode: cassette.Mode("swap" + run), Status: "ok" + run, ParentSessionID: &run}
+	totals := summary.Totals{Models: []string{"m1" + run, "m2" + run}}
+	var out bytes.Buffer
+	if err := writeLsJSON(&out, []listed{{session: s, totals: totals}}); err != nil {
+		t.Fatal(err)
+	}
+	assertReplaced(t, out.Bytes())
+	if got := bytes.Count(out.Bytes(), rawFFFD); got != 6 {
+		t.Errorf("raw U+FFFD count = %d, want 6 (id, mode, status, parent, 2 models):\n%s", got, out.Bytes())
+	}
+	var back []lsEntry
+	if err := json.Unmarshal(out.Bytes(), &back); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out.Bytes())
+	}
+	if want := "a\uFFFDb"; *back[0].ParentSessionID != want || back[0].Models[0] != "m1"+want {
+		t.Errorf("parent = %q, models = %q, want %q", *back[0].ParentSessionID, back[0].Models, want)
+	}
+	if totals.Models[0] != "m1"+run {
+		t.Error("writeLsJSON changed its input")
+	}
+}
+
+// AC-21, spec §9.9.7: invalid UTF-8 in check --format json is replaced by
+// U+FFFD, as a raw rune, whatever the Go version.
+func TestCheckJSONInvalidUTF8(t *testing.T) {
+	run := "a\xff\xfeb"
+	ev := &cassette.Event{Seq: 1, Kind: "tool_use" + run, Source: "s" + run, Target: "t" + run, Tool: &run, Status: "ok" + run}
+	point := &diff.Point{Step: 1, Kind: "tool_use" + run, Field: "f" + run, A: ev, B: ev}
+	r := checkReport{
+		mode: cassette.Mode("swap" + run), model: "m" + run, out: "out" + run, repeat: 1,
+		sessions: []checkSession{{id: "s" + run, replays: []replayOutcome{
+			{id: "r" + run, outcome: outcomeDiverged, point: point},
+			{id: "e" + run, outcome: outcomeError, reason: "why" + run},
+		}}},
+	}
+	var out bytes.Buffer
+	if err := r.writeJSON(&out); err != nil {
+		t.Fatal(err)
+	}
+	assertReplaced(t, out.Bytes())
+	if !json.Valid(out.Bytes()) {
+		t.Fatalf("output is not JSON:\n%s", out.Bytes())
+	}
+	// mode, model, out, session id, 2 replay ids and the reason: 7. The point
+	// is in diverged_at (kind, tool: 2), in divergence_points (kind, tool: 2)
+	// and in the replay (kind, field, and kind, source, target, tool, status
+	// of events a and b: 12).
+	if got := bytes.Count(out.Bytes(), rawFFFD); got != 23 {
+		t.Errorf("raw U+FFFD count = %d, want 23 (one per run):\n%s", got, out.Bytes())
 	}
 }
