@@ -234,3 +234,20 @@ func printUsage(w io.Writer, fs *flag.FlagSet, cmds []command) {
 	fs.PrintDefaults()
 	fs.SetOutput(io.Discard)
 }
+
+// parseWithPositional parses a command's flags around its positional
+// arguments, which flag.Parse would stop at: `show <id> --json` and
+// `show --json <id>` are the same. It returns ok=false with the exit code
+// when parsing ends the command.
+func parseWithPositional(fs *flag.FlagSet, args []string, env *Env) (positional []string, code int, ok bool) {
+	for {
+		if code, ok := parseCommandFlags(fs, args, env); !ok {
+			return nil, code, false
+		}
+		if fs.NArg() == 0 {
+			return positional, 0, true
+		}
+		positional = append(positional, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+}

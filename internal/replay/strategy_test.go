@@ -100,3 +100,25 @@ func TestUnsupportedResolutionsAbort(t *testing.T) {
 		})
 	}
 }
+
+func TestStrategyByName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"strict", nil},
+		{"fallthrough", ErrNotImplemented},
+		{"nearest-match", ErrNotImplemented},
+		{"llm-stub", ErrNotImplemented},
+		{"bogus", ErrUnknownStrategy},
+		{"", ErrUnknownStrategy},
+	} {
+		got, err := StrategyByName(tc.name)
+		if !errors.Is(err, tc.want) || (tc.want == nil) != (got != nil) {
+			t.Errorf("StrategyByName(%q) = %v, %v; want error %v", tc.name, got, err, tc.want)
+		}
+		if err == nil && got.Name() != tc.name {
+			t.Errorf("StrategyByName(%q).Name() = %q", tc.name, got.Name())
+		}
+	}
+}

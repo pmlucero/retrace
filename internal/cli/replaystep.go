@@ -15,7 +15,7 @@ import (
 // opts.cwd set the agent runs there, and the recorded working directory is
 // not checked (spec §9.9.3).
 func prepareReplay(ctx context.Context, src *cassette.Cassette, sess cassette.Session, opts runOptions) (*session.Plan, *session.PrepareError) {
-	command, recorded, err := replayCommand(opts, sess)
+	agentCmd, recorded, err := replayCommand(opts, sess)
 	if err != nil {
 		return nil, session.UsagePrepareError(err)
 	}
@@ -30,8 +30,8 @@ func prepareReplay(ctx context.Context, src *cassette.Cassette, sess cassette.Se
 	}
 	return session.Prepare(ctx, src, sess, session.Params{
 		Source: opts.source, Mode: opts.mode(), Model: opts.model, Anthropic: opts.anthropic,
-		Command: command, Cwd: cwd, RedactHeaders: opts.redactHeader, MCP: opts.mcp,
-		Realtime: opts.realtime, Grace: opts.grace,
+		Command: agentCmd, Cwd: cwd, RedactHeaders: opts.redactHeader, MCP: opts.mcp,
+		Realtime: opts.realtime, Grace: opts.grace, OnMiss: opts.onMiss,
 		ParseURL: absoluteHTTPURL, Printable: printable,
 	})
 }

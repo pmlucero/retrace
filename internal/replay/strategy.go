@@ -1,6 +1,10 @@
 package replay
 
-import "context"
+import (
+	"context"
+	"errors"
+	"fmt"
+)
 
 // DivergenceStrategy decides how a replay answers a request that missed the
 // cassette (spec §6.1). The handlers append the miss's divergence event
@@ -53,3 +57,27 @@ func (Strict) Name() string { return "strict" }
 
 // OnMiss aborts m.
 func (Strict) OnMiss(context.Context, Miss) (Resolution, error) { return Resolution{}, nil }
+
+// ErrNotImplemented is the error of StrategyByName for a strategy that spec
+// §6.3 reserves and the MVP does not implement.
+var ErrNotImplemented = errors.New("strategy is not implemented")
+
+// ErrUnknownStrategy is the error of StrategyByName for a name that is not a
+// strategy.
+var ErrUnknownStrategy = errors.New("unknown strategy")
+
+// reservedStrategies are named by spec §6.3 and not implemented.
+var reservedStrategies = map[string]bool{"fallthrough": true, "nearest-match": true, "llm-stub": true}
+
+// StrategyByName returns the strategy that the --on-miss value name selects.
+// It wraps ErrNotImplemented for a reserved name and ErrUnknownStrategy for
+// any other that is not "strict".
+func StrategyByName(name string) (DivergenceStrategy, error) {
+	switch {
+	case name == "strict":
+		return Strict{}, nil
+	case reservedStrategies[name]:
+		return nil, fmt.Errorf("%s: %w", name, ErrNotImplemented)
+	}
+	return nil, fmt.Errorf("%s: %w", name, ErrUnknownStrategy)
+}
