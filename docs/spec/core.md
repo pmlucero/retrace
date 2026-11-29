@@ -1,8 +1,8 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.40
-- Last updated: 2026-11-27
+- Version: 0.41
+- Last updated: 2026-11-29
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
 
@@ -630,7 +630,7 @@ Lists the cassettes in `--dir`, newest first, with these columns: `ID`, `CREATED
 
 - The values are the totals of §8.2. `TOKENS` is `in/out`, abbreviated (e.g. `41.2k/3.9k`). `DURATION` is empty while a session has not ended.
 - A file in `--dir` that ends in `.cassette` but cannot be opened or read (e.g. a newer schema, a corrupt database, a missing session row, or a schema that fails the checks of §7.6) is skipped with a warning on stderr, and `ls` still exits `0`.
-- `--json` emits one JSON array with an object per session, newest first, with the same information unabbreviated.
+- `--json` emits one JSON array with an object per session, newest first, with the same information unabbreviated. Invalid UTF-8 in any string of the output is replaced as in `show --json` (§9.6): each run of invalid bytes becomes one U+FFFD.
 
 When a session has `dropped_events > 0` (§7.7), its `STATUS` is followed by `+gaps` (e.g. `completed+gaps`), because its steps and totals come from an incomplete log. `--json` carries `dropped_events` for each session.
 
@@ -762,7 +762,7 @@ The model names, ids and values above are illustrative.
 - One progress line per replay goes to stderr as it ends, with its id and outcome.
 - The agents' standard output goes to `check`'s stderr, with their standard error, so that stdout holds only `check`'s own output and `--format json` stays parseable.
 
-`--format json` emits one JSON document on stdout with the same information, except that it gives every outcome's count, zeros included, plus, for each replay, its id, outcome, billed cost (§9.9.6) and, when it diverged, its divergence in the form `diff --format json` gives it (§8.4). It has a top-level `format_version` (`1`), and its JSON Schema is committed as `docs/schema/check.v1.json`, with the compatibility rule of `diff`'s schema (§8.4).
+`--format json` emits one JSON document on stdout with the same information, except that it gives every outcome's count, zeros included, plus, for each replay, its id, outcome, billed cost (§9.9.6) and, when it diverged, its divergence in the form `diff --format json` gives it (§8.4). It has a top-level `format_version` (`1`), and its JSON Schema is committed as `docs/schema/check.v1.json`, with the compatibility rule of `diff`'s schema (§8.4). Invalid UTF-8 in any string of the document is replaced as in `show --json` (§9.6): each run of invalid bytes becomes one U+FFFD.
 
 `--markdown <path>`: also writes the summary and the session lines as Markdown, appending to `<path>` and creating it if it does not exist, as the file in `$GITHUB_STEP_SUMMARY` expects. Values read from a cassette are escaped as in §10, and also so that they cannot add Markdown markup: a tool name cannot open a link, start an HTML tag or end a table cell.
 
