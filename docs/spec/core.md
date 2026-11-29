@@ -322,7 +322,7 @@ All timestamps are RFC 3339 UTC strings with microsecond precision. Durations ar
 | `labels` | JSON | Free-form key/value pairs (`--label k=v`) |
 | `dropped_events` | INTEGER | Events missing from the semantic log because the cassette writer could not write them (§7.7). Written when the session ends |
 
-A session whose `mode` is not one of the four values above is a cassette that cannot be read: `ls` skips it with a warning (§9.5), and the other commands fail as they do for a corrupt cassette (§7.6). retrace never treats an unknown mode as one of the four, because replay behavior depends on it.
+`mode` is the mode the session ran with: `record` for a recording, and the replay mode for a replay session. A session whose `mode` is not one of the four values above is a cassette that cannot be read, like one that fails the checks of §7.6: `ls` skips it with a warning (§9.5), and the other commands fail as they do for such a cassette (AC-35), before any replay starts. retrace never treats an unknown mode as one of the four, because replay behavior depends on it.
 
 The schema version is held in `PRAGMA user_version`.
 
@@ -631,7 +631,7 @@ retrace ls [--json]
 Lists the cassettes in `--dir`, newest first, with these columns: `ID`, `CREATED`, `MODE`, `PARENT`, `STATUS`, `STEPS`, `TOKENS`, `COST (est.)`, `DURATION`.
 
 - The values are the totals of §8.2. `TOKENS` is `in/out`, abbreviated (e.g. `41.2k/3.9k`). `DURATION` is empty while a session has not ended.
-- A file in `--dir` that ends in `.cassette` but cannot be opened or read (e.g. a newer schema, a corrupt database, a missing session row, or a schema that fails the checks of §7.6) is skipped with a warning on stderr, and `ls` still exits `0`.
+- A file in `--dir` that ends in `.cassette` but cannot be opened or read (e.g. a newer schema, a corrupt database, a missing session row, a schema that fails the checks of §7.6, or a session with an unknown `mode` (§7.2)) is skipped with a warning on stderr, and `ls` still exits `0`.
 - `--json` emits one JSON array with an object per session, newest first, with the same information unabbreviated. Invalid UTF-8 in any string of the output is replaced as in `show --json` (§9.6): each run of invalid bytes becomes one U+FFFD.
 
 When a session has `dropped_events > 0` (§7.7), its `STATUS` is followed by `+gaps` (e.g. `completed+gaps`), because its steps and totals come from an incomplete log. `--json` carries `dropped_events` for each session.
@@ -871,6 +871,7 @@ Each criterion is verified by an automated test unless marked *(manual)*. "Fake 
 - **AC-51** `record`, a `swap-model` `run` and a `swap-model` `check` with an `--anthropic-upstream` of `http://api.example.com`, `http://10.0.0.5:8080`, `http://127.0.0.1@api.example.com`, `http://localhost.:8080` or `http://api.localhost:8080` are usage errors (exit `2`) that create no cassette and send no request. `http://127.0.0.1:<port>`, `http://127.0.0.2:<port>`, `http://[::1]:<port>`, `http://[::ffff:127.0.0.1]:<port>` and `http://LOCALHOST:<port>` are accepted, and so is `https` to any host.
 - **AC-52** `record` without `--redact` logs exactly one warning on stderr, before the agent starts, that says bodies are stored unredacted and names `--redact`. With one `--redact` rule, or with `--log-level error`, it logs none. `--redact-header` rules alone do not silence it. `record --help` says that bodies are stored unredacted unless `--redact` is given.
 - **AC-53** In record mode and in exact mode: a request whose body stops arriving gets HTTP `408` after the body-read deadline, while a body that keeps arriving slowly for longer than the deadline is read whole; with the limit's requests in flight, one more gets HTTP `503` (type `overloaded_error` on the LLM route) and, after one of them ends or is rejected, the next one is served; the connection is closed after a `408` and a `503`; a connection idle for longer than the idle timeout is closed; an SSE response that lasts longer than the body-read deadline is delivered whole and unbuffered. None of the rejected requests is forwarded or recorded. Tests shorten the deadline, the limit and the idle timeout through an internal option of the proxy, not a flag.
+- **AC-54** A cassette whose `session.mode` is not `record`, `exact`, `swap-model` or `live-tools` cannot be read (§7.2): `ls` skips it with a warning and exits `0`, `show` and `run` exit `1` with no replay started and no request to the fake upstreams, and the file's content is not modified.
 
 ### Demo (manual)
 
