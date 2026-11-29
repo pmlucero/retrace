@@ -492,6 +492,9 @@ func checkOne(ctx context.Context, env *Env, opts checkOptions, s cassette.Sessi
 		// calls, so the budget counts this replay at its estimate.
 		return replayOutcome{id: id, outcome: outcomeError, costUnknown: true}
 	}
+	if env.afterReplay != nil {
+		env.afterReplay(res.Path)
+	}
 	srcEvents, err := src.Events(ctx)
 	if err != nil {
 		r := fail("reading the source", err)
