@@ -24,8 +24,10 @@ func TestCheckOneMarksCostUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := src.Session(ctx)
-	src.Close()
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Close(); err != nil {
 		t.Fatal(err)
 	}
 
