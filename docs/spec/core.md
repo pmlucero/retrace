@@ -1,7 +1,7 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.41
+- Version: 0.42
 - Last updated: 2026-11-29
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
@@ -321,6 +321,8 @@ All timestamps are RFC 3339 UTC strings with microsecond precision. Durations ar
 | `pricing_version` | TEXT | Version of the embedded price table (§7.5) |
 | `labels` | JSON | Free-form key/value pairs (`--label k=v`) |
 | `dropped_events` | INTEGER | Events missing from the semantic log because the cassette writer could not write them (§7.7). Written when the session ends |
+
+A session whose `mode` is not one of the four values above is a cassette that cannot be read: `ls` skips it with a warning (§9.5), and the other commands fail as they do for a corrupt cassette (§7.6). retrace never treats an unknown mode as one of the four, because replay behavior depends on it.
 
 The schema version is held in `PRAGMA user_version`.
 
