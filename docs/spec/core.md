@@ -1,7 +1,7 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.43
+- Version: 0.44
 - Last updated: 2026-11-30
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
@@ -750,7 +750,10 @@ retrace check  swap-model (claude-haiku-4-5)  repeat 5  50 sessions
 
   checkout-refund   5 identical
   checkout-split    3 diverged, 2 identical  step 3 tool_use search_orders (3)
+      step 3 tool_use search_orders: $.status: "open" → (missing)
   invoice-lookup    5 diverged  step 1 tool_use get_invoice (4), step 2 tool_call lookup (1)
+      step 1 tool_use get_invoice: $.invoice_id: "inv_204" → "inv_2041"
+      step 2 tool_call lookup: $.year: 2025 → 2026
   ...
 
 sessions  42 identical, 6 diverged, 2 error
@@ -765,12 +768,17 @@ The model names, ids and values above are illustrative.
 - A session's line gives its id, the count of each outcome its replays had, leaving out outcomes with a count of zero, in the order `diverged`, `error`, `skipped`, `identical`, and its divergence points grouped by step, event kind and tool, with the number of replays at each.
 - The summary counts sessions and replays by outcome, groups the divergence points of the whole corpus by event kind and tool (steps differ between sessions), and gives, on the `cost (est.)` line, the billed cost of the check (the sum over its replays, §9.9.6), so an `exact` or `live-tools` check shows `$0.00`, and the `--out` directory.
 - When text differs in steps that are not compared (§8.3), the session's line says so, as `diff` does.
+- Under a session's line, each of its divergence points says what changed, on a line of its own: its step, event kind and tool, and the first entry of the argument-level diff of the divergence point (§8.3 step 3) of the replay with the lowest `k` (§9.9.4) among those that diverged there. The entry gives its path and `expected → received`, formatted as in the divergence report (§6.4), long strings included. A point whose diff has no entry (a side has no event, the events differ in kind, tool or status, or only the stop markers differ) gets no such line, and the session's line still lists it.
+- Points come in the order the session's line lists them: most replays first, then by step, event kind and tool. The report shows what changed for at most 20 divergence points per check, counting only points whose diff has an entry: the first 20, taking the sessions in the order of their lines, so that a large corpus keeps a readable report. The limit is fixed on purpose: `--format json` is the complete form. When there are more, one line after the session lines says how many were not shown and that `--format json` has every divergence.
 - One progress line per replay goes to stderr as it ends, with its id and outcome.
 - The agents' standard output goes to `check`'s stderr, with their standard error, so that stdout holds only `check`'s own output and `--format json` stays parseable.
 
 `--format json` emits one JSON document on stdout with the same information, except that it gives every outcome's count, zeros included, plus, for each replay, its id, outcome, billed cost (§9.9.6) and, when it diverged, its divergence in the form `diff --format json` gives it (§8.4). It has a top-level `format_version` (`1`), and its JSON Schema is committed as `docs/schema/check.v1.json`, with the compatibility rule of `diff`'s schema (§8.4). Invalid UTF-8 in any string of the document is replaced as in `show --json` (§9.6): each run of invalid bytes becomes one U+FFFD.
 
 `--markdown <path>`: also writes the summary and the session lines as Markdown, appending to `<path>` and creating it if it does not exist, as the file in `$GITHUB_STEP_SUMMARY` expects. Values read from a cassette are escaped as in §10, and also so that they cannot add Markdown markup: a tool name cannot open a link, start an HTML tag or end a table cell.
+
+- The Markdown shows what changed at the same divergence points as the text output, in the same order and with the same limit of 20. Because a table cell holds one line, they are a list after the table, one item per point, that names the session, the step, the event kind and the tool, and gives the diff entry. The line about the points not shown follows the list. Diff entries are escaped like any other value read from a cassette.
+- The Markdown leaves out the `--out` directory. It is a path on the machine that ran the check, so it tells someone who reads the summary elsewhere, such as the reviewer of a pull request, nothing they can use. The text output keeps it.
 
 The `--markdown` file is opened after the budget is checked (§9.9.6) and before `--out` is created and the first replay starts, so a path that cannot be written fails before anything runs or is billed. Opening it is a check failure (exit `1`), and that holds even when the budget refused the check: a refused check still opens the file and writes its Markdown there. A write that fails after the replays is reported on stderr and is also a check failure, so it exits `1` where the check would otherwise exit `0` or `5`, and `3` still wins when a replay diverged (§9.9.8).
 
@@ -877,6 +885,7 @@ Each criterion is verified by an automated test unless marked *(manual)*. "Fake 
 - **AC-53** In record mode and in exact mode: a request whose body stops arriving gets HTTP `408` after the body-read deadline, while a body that keeps arriving slowly for longer than the deadline is read whole; with the limit's requests in flight, one more gets HTTP `503` (type `overloaded_error` on the LLM route) and, after one of them ends or is rejected, the next one is served; the connection is closed after a `408` and a `503`; a connection idle for longer than the idle timeout is closed; an SSE response that lasts longer than the body-read deadline is delivered whole and unbuffered. None of the rejected requests is forwarded or recorded. Tests shorten the deadline, the limit and the idle timeout through an internal option of the proxy, not a flag.
 - **AC-54** A cassette whose `session.mode` is not `record`, `exact`, `swap-model` or `live-tools` cannot be read (§7.2): `ls` skips it with a warning and exits `0`, `show` and `run` exit `1` with no replay started and no request to the fake upstreams, and the file's content is not modified.
 - **AC-55** In the divergence report (§6.4) and in `diff` text output (§8.4), two string values longer than 80 characters that first differ at position 60 or 100 show, on each side, a window of at most 80 characters that begins with `…` and starts 20 characters before that position; one that would start inside a JSON escape sequence starts at the escape instead. When they first differ at position 59, both are cut at the end, as before, and so are values that are not both strings. When only one string is longer than 80 characters, the other is shown whole. Golden files pin each of these outputs. `diff --format json` is unchanged.
+- **AC-56** `check` on a corpus whose replays diverge shows, in its text output and in its `--markdown` file, the step, event kind, tool and first diff entry of each divergence point, formatted as in §6.4, a long string with a window included, taken from the replay with the lowest `k` (§9.9.4) that diverged there. A divergence point whose diff has no entry shows none and is still listed on its session's line. With more than 20 divergence points that have a diff entry, the first 20 show it and one line gives the number of the others; points without an entry do not count toward the 20. A diff entry with Markdown markup in it is escaped. The `--markdown` file has no `--out` directory, and the text output still has it. Golden files pin these outputs. `check --format json` is unchanged.
 
 ### Demo (manual)
 
