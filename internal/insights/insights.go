@@ -4,6 +4,7 @@
 package insights
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"math"
@@ -101,13 +102,7 @@ type NoPromptCacheEvidence struct {
 func Analyze(events []cassette.Event) []Finding {
 	sorted := slices.Clone(events)
 	slices.SortStableFunc(sorted, func(a, b cassette.Event) int {
-		switch {
-		case a.Seq < b.Seq:
-			return -1
-		case a.Seq > b.Seq:
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.Seq, b.Seq)
 	})
 
 	findings := []Finding{}
@@ -119,13 +114,7 @@ func Analyze(events []cassette.Event) []Finding {
 	findings = append(findings, noPromptCache(sorted)...)
 
 	slices.SortStableFunc(findings, func(a, b Finding) int {
-		switch {
-		case a.Seq < b.Seq:
-			return -1
-		case a.Seq > b.Seq:
-			return 1
-		}
-		return strings.Compare(a.Rule, b.Rule)
+		return cmp.Or(cmp.Compare(a.Seq, b.Seq), strings.Compare(a.Rule, b.Rule))
 	})
 	return findings
 }

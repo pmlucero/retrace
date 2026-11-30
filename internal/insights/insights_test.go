@@ -207,8 +207,7 @@ func TestAnalyzeEmpty(t *testing.T) {
 // AC-57: findings are ordered by seq and then by rule id.
 func TestAnalyzeOrdering(t *testing.T) {
 	zero := ptr(int64(0))
-	// The response at seq 4 is both truncated and an uncached large one, and
-	// the retry at seq 9 is also the second duplicate of seq 7.
+	// Events are given out of order on purpose.
 	r4 := cacheResp(4, 4096, zero, zero)
 	r4.Result = json.RawMessage(`{"stop_reason":"max_tokens"}`)
 	events := []cassette.Event{
@@ -234,8 +233,6 @@ func TestAnalyzeOrdering(t *testing.T) {
 		{10, RuleDuplicateToolCall},
 		{13, RuleToolErrorRetry},
 	}
-	// no-prompt-cache sits at seq 2 and truncated-response at seq 4 here;
-	// add a same-seq pair below.
 	if !slices.Equal(gotPairs, want) {
 		t.Fatalf("got %v, want %v", gotPairs, want)
 	}
