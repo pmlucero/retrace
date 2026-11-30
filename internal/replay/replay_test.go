@@ -172,7 +172,7 @@ func TestServeJSON(t *testing.T) {
 			in, src := jsonInteraction(t, tt.status, recorded, tt.body)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if err := serveRecorded(r.Context(), w, src, in, Options{}); err != nil {
-					t.Errorf("Serve: %v", err)
+					t.Errorf("serveRecorded: %v", err)
 				}
 			}))
 			defer srv.Close()
@@ -283,7 +283,7 @@ func TestServeStreamIncremental(t *testing.T) {
 		t.Errorf("stream = %q, want %q", got, want)
 	}
 	if err := <-served; err != nil {
-		t.Errorf("Serve: %v", err)
+		t.Errorf("serveRecorded: %v", err)
 	}
 }
 
@@ -318,7 +318,7 @@ func (c *gatedClock) release(t *testing.T) {
 	select {
 	case c.gates <- struct{}{}:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Serve is not waiting for the next chunk")
+		t.Fatal("serveRecorded is not waiting for the next chunk")
 	}
 }
 
@@ -451,10 +451,10 @@ func TestServeCancelMidStream(t *testing.T) {
 	select {
 	case err := <-served:
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("Serve = %v, want context.Canceled", err)
+			t.Errorf("serveRecorded = %v, want context.Canceled", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after the agent disconnected")
+		t.Fatal("serveRecorded did not return after the agent disconnected")
 	}
 }
 
@@ -465,7 +465,7 @@ func TestServeCanceledBeforeChunks(t *testing.T) {
 	cancel()
 	rec := httptest.NewRecorder()
 	if err := serveRecorded(ctx, rec, src, in, Options{}); !errors.Is(err, context.Canceled) {
-		t.Errorf("Serve = %v, want context.Canceled", err)
+		t.Errorf("serveRecorded = %v, want context.Canceled", err)
 	}
 	if rec.Body.Len() > 0 {
 		t.Errorf("wrote %q after cancellation", rec.Body.Bytes())
@@ -510,7 +510,7 @@ func TestServeErrorsWriteNothing(t *testing.T) {
 			rec := httptest.NewRecorder()
 			err := serveRecorded(context.Background(), rec, tt.src, tt.in, Options{})
 			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
-				t.Errorf("Serve = %v, want %v", err, tt.want)
+				t.Errorf("serveRecorded = %v, want %v", err, tt.want)
 			}
 			if len(rec.Header()) > 0 || rec.Body.Len() > 0 || rec.Flushed {
 				t.Errorf("wrote headers %v, body %q", rec.Header(), rec.Body.Bytes())
@@ -556,7 +556,7 @@ func TestServeWriteErrors(t *testing.T) {
 			w := &failingWriter{header: http.Header{}, flush: tt.flush}
 			err := serveRecorded(context.Background(), w, tt.src, tt.in, Options{})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("Serve = %v, want an error about %q", err, tt.want)
+				t.Errorf("serveRecorded = %v, want an error about %q", err, tt.want)
 			}
 		})
 	}

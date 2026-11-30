@@ -1,6 +1,6 @@
-// Package replay answers requests from a cassette (spec §4). serve writes one
-// recorded response back to the agent; deciding which recorded interaction
-// answers a request is request matching (spec §5).
+// Package replay answers requests from a cassette (spec §4). It writes each
+// recorded response back to the agent as it was recorded; deciding which
+// recorded interaction answers a request is request matching (spec §5).
 package replay
 
 import (
