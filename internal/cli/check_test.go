@@ -24,7 +24,7 @@ func runCheckCmd(t *testing.T, dir string, args ...string) recordRun {
 // subscription of r.
 func runCheckInto(r recordRun, dir string, args ...string) recordRun {
 	t := append([]string{"--dir", dir, "check"}, args...)
-	r.code = runNotify(context.Background(), t, nil, r.stdout, r.stderr, fakeEnv(nil), commands, r.notify)
+	r.code = runWith(context.Background(), t, nil, r.stdout, r.stderr, fakeEnv(nil), commands, r.notify, nil)
 	return r
 }
 

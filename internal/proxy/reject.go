@@ -29,7 +29,7 @@ const reasonBusy = "too many requests are in flight"
 
 const reasonDotSegment = "the request path has a dot segment (. or ..), which could leave its route"
 
-// Guard answers a request retrace refuses before any router sees it, and
+// GuardLimits answers a request retrace refuses before any router sees it, and
 // passes every other request to next (spec §3.6). The checks run in this
 // order, and the first that fails decides the answer: the host (403), the
 // browser headers Origin and Sec-Fetch-Site (403), a path with a dot segment
@@ -48,15 +48,11 @@ const reasonDotSegment = "the request path has a dot segment (. or ..), which co
 // percent-decoded once, as the HTTP server leaves it in r.URL.Path. The
 // server itself refuses a request line with an invalid percent-encoding. log
 // must not be nil.
-func Guard(next http.Handler, log *slog.Logger, listenHosts ...string) http.Handler {
-	return GuardLimits(next, log, Limits{}, listenHosts...)
-}
-
-// GuardLimits is Guard with the connection limits of spec §3.6: after the
-// path check, a request takes one of limits.MaxInFlight places until its
-// response ends, or it is answered 503 with Connection: close, without its
-// body being read. The body-read deadline travels with the request to
-// httpx.ReadBody.
+//
+// After the path check, a request takes one of limits.MaxInFlight places
+// until its response ends, or it is answered 503 with Connection: close,
+// without its body being read (spec §3.6). The body-read deadline travels with
+// the request to httpx.ReadBody.
 func GuardLimits(next http.Handler, log *slog.Logger, limits Limits, listenHosts ...string) http.Handler {
 	limits = limits.withDefaults()
 	slots := make(chan struct{}, limits.MaxInFlight)

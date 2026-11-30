@@ -1,6 +1,6 @@
-// Package replay answers requests from a cassette (spec §4). Serve writes one
-// recorded response back to the agent; deciding which recorded interaction
-// answers a request is request matching (spec §5).
+// Package replay answers requests from a cassette (spec §4). It writes each
+// recorded response back to the agent as it was recorded; deciding which
+// recorded interaction answers a request is request matching (spec §5).
 package replay
 
 import (
@@ -19,13 +19,13 @@ import (
 
 // ErrUnservable reports that an interaction holds no complete response to
 // replay: it has no valid status or no headers, its body was not recorded, or
-// its recording is incomplete (spec §7.3). Serve returns it before
+// its recording is incomplete (spec §7.3). serve returns it before
 // writing anything, so the caller can still answer. A recorded transport error
 // is one such interaction: on the LLM channel, LLMHandler answers it with the
-// proxy's 502 rather than through Serve (spec §5 step 2).
+// proxy's 502 rather than through serve (spec §5 step 2).
 var ErrUnservable = errors.New("interaction has no recorded response to replay")
 
-// Source reads what Serve needs from the cassette being replayed.
+// Source reads what serve needs from the cassette being replayed.
 // *cassette.Cassette implements it.
 type Source interface {
 	Chunks(ctx context.Context, interactionID int64) ([]cassette.Chunk, error)
@@ -34,21 +34,13 @@ type Source interface {
 
 var _ Source = (*cassette.Cassette)(nil)
 
-// Options configures Serve.
+// Options configures serve.
 type Options struct {
 	// Realtime emits each SSE chunk at its recorded offset from the response
 	// headers (--realtime), instead of immediately.
 	Realtime bool
 	// Clock times realtime replay. Nil selects the system clock.
 	Clock Clock
-}
-
-// Serve writes the recorded response of in to w: its status, its headers and
-// then its body, or its SSE chunks byte for byte, flushing after each one
-// (spec §4.1, AC-10). It returns when the response is written, when writing
-// to the agent fails, or when ctx is done.
-func Serve(ctx context.Context, w http.ResponseWriter, src Source, in cassette.Interaction, opts Options) error {
-	return serve(ctx, w, src, in, opts, noObserver{}, nil)
 }
 
 // observer sees a response as serve writes it, each step just before it
@@ -62,11 +54,6 @@ type observer interface {
 	write(stored []byte, last bool)
 }
 
-type noObserver struct{}
-
-func (noObserver) headers(bool)       {}
-func (noObserver) write([]byte, bool) {}
-
 // rewrite changes the recorded body, or one recorded SSE event, as it is
 // served. It returns what the agent gets and what the new session stores of
 // it, which differ when the change must be redacted (spec §3.5).
@@ -75,6 +62,10 @@ type rewrite func(recorded []byte, event bool) (served, stored []byte)
 // asRecorded serves and stores data as recorded.
 func asRecorded(recorded []byte, _ bool) (served, stored []byte) { return recorded, recorded }
 
+// serve writes the recorded response of in to w: its status, its headers and
+// then its body, or its SSE chunks byte for byte, flushing after each one
+// (spec §4.1, AC-10). It returns when the response is written, when writing
+// to the agent fails, or when ctx is done.
 func serve(ctx context.Context, w http.ResponseWriter, src Source, in cassette.Interaction, opts Options, obs observer, rw rewrite) error {
 	if rw == nil {
 		rw = asRecorded
@@ -132,7 +123,7 @@ func serve(ctx context.Context, w http.ResponseWriter, src Source, in cassette.I
 	return serveChunks(ctx, w, in.ID, chunks, opts, obs, rw)
 }
 
-// servable returns an error wrapping ErrUnservable when Serve would refuse in
+// servable returns an error wrapping ErrUnservable when serve would refuse in
 // without reading the cassette.
 func servable(in cassette.Interaction) error {
 	// The cassette is untrusted input: WriteHeader panics on a code outside

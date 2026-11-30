@@ -56,7 +56,7 @@ func TestGuardRejectsDotSegments(t *testing.T) {
 			rec := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, nil)
 			r.Host = "127.0.0.1:4790"
-			Guard(next, log, "127.0.0.1").ServeHTTP(rec, r)
+			GuardLimits(next, log, Limits{}, "127.0.0.1").ServeHTTP(rec, r)
 
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status %d, want %d", rec.Code, tt.wantCode)
@@ -159,7 +159,7 @@ func TestGuardHostAndBrowserHeaders(t *testing.T) {
 					r.Header[k] = v
 				}
 				rec := httptest.NewRecorder()
-				Guard(next, log, tt.listen...).ServeHTTP(rec, r)
+				GuardLimits(next, log, Limits{}, tt.listen...).ServeHTTP(rec, r)
 
 				if rec.Code != tt.want {
 					t.Fatalf("status %d, want %d", rec.Code, tt.want)
@@ -207,7 +207,7 @@ func TestGuardHostBeforeBody(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpx.ReadBody(w, r, slog.New(slog.DiscardHandler), routeLLM)
 	})
-	Guard(next, slog.New(slog.DiscardHandler), "127.0.0.1").ServeHTTP(rec, r)
+	GuardLimits(next, slog.New(slog.DiscardHandler), Limits{}, "127.0.0.1").ServeHTTP(rec, r)
 	if rec.Code != http.StatusForbidden || body.N != 0 {
 		t.Errorf("status %d after reading %d bytes, want 403 and none", rec.Code, body.N)
 	}
