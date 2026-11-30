@@ -89,7 +89,13 @@ func TestInitializeResult(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, got, err := InitializeResult(ctx, c, all[0])
+			var request []byte
+			if all[0].RequestBlob != nil {
+				if request, err = c.Blob(ctx, *all[0].RequestBlob); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res, got, err := InitializeResult(ctx, c, all[0], request)
 			if err != nil {
 				t.Fatal(err)
 			}

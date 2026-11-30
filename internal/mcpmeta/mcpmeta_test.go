@@ -119,3 +119,70 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// spec §3.4, §7.2: with several servers, the last initialize of each one
+// wins whatever the interleaving, and a server that never initialized keeps
+// no metadata.
+func TestStoreMCPServerInfoPerServer(t *testing.T) {
+	ctx := context.Background()
+	c, err := cassette.Create(ctx, filepath.Join(t.TempDir(), "s.cassette"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	const initReq = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
+	const listReq = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	const listResp = `{"jsonrpc":"2.0","id":2,"result":{}}`
+	initResp := func(version string) string {
+		return `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"` + version + `"}}`
+	}
+	exchanges := []struct{ upstream, request, response string }{
+		{"mcp:a", initReq, initResp("2025-03-26")},
+		{"mcp:b", initReq, initResp("2025-03-26")},
+		{"mcp:a", listReq, listResp},
+		{"mcp:a", initReq, initResp("2025-06-18")}, // later than the first: wins
+		{"mcp:c", listReq, listResp},               // c never initialized
+	}
+	servers := json.RawMessage(`[{"name":"a","url":"http://a"},{"name":"b","url":"http://b"},{"name":"c","url":"http://c"}]`)
+	err = c.Write(ctx, func(tx *cassette.Tx) error {
+		if err := tx.InsertSession(ctx, cassette.Session{ID: "s", Mode: "record", Status: "recording",
+			CreatedAt: time.Now(), OnMiss: "strict", MCPServers: servers}); err != nil {
+			return err
+		}
+		for i, ex := range exchanges {
+			req, err := tx.PutBlob(ctx, []byte(ex.request))
+			if err != nil {
+				return err
+			}
+			resp, err := tx.PutBlob(ctx, []byte(ex.response))
+			if err != nil {
+				return err
+			}
+			id := int64(i + 1)
+			if err := tx.BeginInteraction(ctx, cassette.Interaction{ID: id, Channel: "mcp", Upstream: ex.upstream,
+				HTTPMethod: "POST", Path: "/", RequestBlob: &req, StartedAt: time.Now(), Provenance: "recorded"}); err != nil {
+				return err
+			}
+			status := 200
+			if err := tx.CompleteInteraction(ctx, id, cassette.Completion{StatusCode: &status, ResponseBlob: &resp, DurationMillis: 1}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StoreServerInfo(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Session(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"name":"a","url":"http://a","protocol_version":"2025-06-18"},{"name":"b","url":"http://b","protocol_version":"2025-03-26"},{"name":"c","url":"http://c"}]`
+	if string(s.MCPServers) != want {
+		t.Errorf("mcp_servers = %s\nwant %s", s.MCPServers, want)
+	}
+}
