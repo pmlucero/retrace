@@ -59,4 +59,4 @@ External tools can consume `show --json`. But the rules need cassette-level know
 ### Risks and mitigations
 
 - *Insights read as a score.* The output states facts with their evidence (seqs, tokens, recorded cost), never a grade, and the spec forbids aggregating findings into a score.
-- *The thresholds go stale as models change.* Each threshold is justified in the spec, and `no-prompt-cache` uses the largest minimum cacheable prompt length Anthropic documents, so a change of model never makes a finding wrong, only less sensitive.
+- *The thresholds go stale as models change.* Each threshold is justified in the spec, and `no-prompt-cache` uses the largest minimum cacheable prompt length Anthropic documents, so a change of model never makes a finding wrong, only less sensitive. The implementation keeps each threshold as one named constant, so changing one is a one-line change with a spec update.
