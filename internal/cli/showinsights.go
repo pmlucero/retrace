@@ -37,7 +37,7 @@ func writeInsightsText(w io.Writer, s cassette.Session, findings []insights.Find
 	}
 	if s.DroppedEvents > 0 {
 		// A missing event can hide or create a finding (spec §9.6.1).
-		fmt.Fprintf(&buf, droppedEventsWarning+"\n", s.DroppedEvents)
+		fmt.Fprintf(&buf, "warning: the event log is incomplete: %d events were not written, so findings may be missing or wrong\n", s.DroppedEvents)
 	}
 	tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
 	for _, f := range findings {
