@@ -171,7 +171,7 @@ func TestServeJSON(t *testing.T) {
 			}
 			in, src := jsonInteraction(t, tt.status, recorded, tt.body)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := Serve(r.Context(), w, src, in, Options{}); err != nil {
+				if err := serveRecorded(r.Context(), w, src, in, Options{}); err != nil {
 					t.Errorf("Serve: %v", err)
 				}
 			}))
@@ -241,7 +241,7 @@ func TestServeStreamIncremental(t *testing.T) {
 	clock := &gatedClock{now: time.Unix(0, 0), gates: make(chan struct{})}
 	served := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		served <- Serve(r.Context(), w, src, in, Options{Realtime: true, Clock: clock})
+		served <- serveRecorded(r.Context(), w, src, in, Options{Realtime: true, Clock: clock})
 	}))
 	defer srv.Close()
 
@@ -327,7 +327,7 @@ func TestServeStreamImmediate(t *testing.T) {
 	in, src := sseInteraction(t, sseEvents)
 	clock := newFakeClock()
 	rec := httptest.NewRecorder()
-	if err := Serve(context.Background(), rec, src, in, Options{Clock: clock}); err != nil {
+	if err := serveRecorded(context.Background(), rec, src, in, Options{Clock: clock}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := rec.Body.Bytes(), concat(sseEvents); !bytes.Equal(got, want) {
@@ -359,7 +359,7 @@ func TestServeRealtimeSchedule(t *testing.T) {
 			start := clock.Now()
 			w := &stampWriter{ResponseRecorder: httptest.NewRecorder(), clock: clock,
 				onWrite: func() { clock.advance(tt.lag) }}
-			if err := Serve(context.Background(), w, src, in, Options{Realtime: true, Clock: clock}); err != nil {
+			if err := serveRecorded(context.Background(), w, src, in, Options{Realtime: true, Clock: clock}); err != nil {
 				t.Fatal(err)
 			}
 			if len(w.writes) != len(sseEvents) {
@@ -396,7 +396,7 @@ func TestServeRealtimeWallClock(t *testing.T) {
 	for range 3 {
 		w := &stampWriter{ResponseRecorder: httptest.NewRecorder(), clock: systemClock{}}
 		start := time.Now()
-		if err := Serve(context.Background(), w, src, in, Options{Realtime: true}); err != nil {
+		if err := serveRecorded(context.Background(), w, src, in, Options{Realtime: true}); err != nil {
 			t.Fatal(err)
 		}
 		late = ""
@@ -427,7 +427,7 @@ func TestServeCancelMidStream(t *testing.T) {
 	in, src := sseInteraction(t, chunks)
 	served := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		served <- Serve(r.Context(), w, src, in, Options{Realtime: true})
+		served <- serveRecorded(r.Context(), w, src, in, Options{Realtime: true})
 	}))
 	defer srv.Close()
 
@@ -464,7 +464,7 @@ func TestServeCanceledBeforeChunks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rec := httptest.NewRecorder()
-	if err := Serve(ctx, rec, src, in, Options{}); !errors.Is(err, context.Canceled) {
+	if err := serveRecorded(ctx, rec, src, in, Options{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Serve = %v, want context.Canceled", err)
 	}
 	if rec.Body.Len() > 0 {
@@ -508,7 +508,7 @@ func TestServeErrorsWriteNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			err := Serve(context.Background(), rec, tt.src, tt.in, Options{})
+			err := serveRecorded(context.Background(), rec, tt.src, tt.in, Options{})
 			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
 				t.Errorf("Serve = %v, want %v", err, tt.want)
 			}
@@ -554,7 +554,7 @@ func TestServeWriteErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := &failingWriter{header: http.Header{}, flush: tt.flush}
-			err := Serve(context.Background(), w, tt.src, tt.in, Options{})
+			err := serveRecorded(context.Background(), w, tt.src, tt.in, Options{})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("Serve = %v, want an error about %q", err, tt.want)
 			}
@@ -599,7 +599,7 @@ func TestServeFromCassette(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	if err := Serve(ctx, rec, c, ins[0], Options{}); err != nil {
+	if err := serveRecorded(ctx, rec, c, ins[0], Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := rec.Body.Bytes(), concat(sseEvents); !bytes.Equal(got, want) {
@@ -608,4 +608,14 @@ func TestServeFromCassette(t *testing.T) {
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("Content-Type = %q", got)
 	}
+}
+
+type noObserver struct{}
+
+func (noObserver) headers(bool)       {}
+func (noObserver) write([]byte, bool) {}
+
+// serveRecorded is serve with no observer and the response as recorded.
+func serveRecorded(ctx context.Context, w http.ResponseWriter, src Source, in cassette.Interaction, opts Options) error {
+	return serve(ctx, w, src, in, opts, noObserver{}, nil)
 }

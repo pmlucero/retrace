@@ -85,11 +85,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return runWith(ctx, args, stdin, stdout, stderr, getenv, cmds, nil, nil)
 }
 
-// runNotify is run with Env.notifySignals set to notify.
-func runNotify(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, cmds []command, notify func(chan<- os.Signal) func()) int {
-	return runWith(ctx, args, stdin, stdout, stderr, getenv, cmds, notify, nil)
-}
-
 // runWith is run with Env.notifySignals set to notify and Env.insertSession to insert.
 func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, cmds []command, notify func(chan<- os.Signal) func(), insert session.InsertFunc) int {
 	fs := flag.NewFlagSet("retrace", flag.ContinueOnError)
