@@ -1,0 +1,14 @@
+retrace check  swap-model (claude-haiku-4-5)  repeat 3  3 sessions
+
+  short            1 identical
+  checkout-split   3 diverged  step 3 tool_use search_orders (2), step 5 tool_use markup (1)
+      step 5 tool_use markup: $.a: "<b>[x](http://e.example)|</b>" → "2"
+  invoice-lookup   3 diverged  step 1 tool_use get_invoice (2), step 2 tool_use lookup (1)
+      step 1 tool_use get_invoice: $.text: …xxxxxxxxxxxxxxxxxxxxAyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy… → …xxxxxxxxxxxxxxxxxxxxByyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…
+      step 2 tool_use lookup: $.year: 2025 → 2026
+
+sessions     2 diverged, 1 identical
+replays      6 diverged, 1 identical
+diverged at  get_invoice tool_use (1 session), lookup tool_use (1 session), markup tool_use (1 session), search_orders tool_use (1 session)
+cost (est.)  $0.00
+replays in   out dir

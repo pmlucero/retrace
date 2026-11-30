@@ -14,10 +14,14 @@ func TestCheckMarkdownBudgetAndInterrupt(t *testing.T) {
 	r.interrupted = true
 	r.writeMarkdown(&buf)
 	for _, want := range []string{`**budget:** reached\: 1 replay skipped \(\-\-max\-cost \$1\.0000\; costs are estimates\)`,
-		"**interrupted:**", `**replays in:** out dir`} {
+		"**interrupted:**"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, buf.String())
 		}
+	}
+	// AC-56: the --out directory is not in the Markdown.
+	if strings.Contains(buf.String(), "replays in") {
+		t.Errorf("Markdown has a replays-in line:\n%s", buf.String())
 	}
 	buf.Reset()
 	r.budgetRefused, r.out = true, ""

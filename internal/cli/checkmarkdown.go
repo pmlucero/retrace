@@ -53,6 +53,18 @@ func (r checkReport) writeMarkdown(buf *bytes.Buffer) {
 		}
 		fmt.Fprintf(buf, "| %s | %s | %s |\n", md(s.id), md(outcomesText(s.count)), md(at))
 	}
+	changed, more := r.changedPoints()
+	if len(changed) > 0 {
+		// An ordered list, so the summary bullets after it are not read as
+		// more items of the same list.
+		buf.WriteString("\n")
+		for _, c := range changed {
+			fmt.Fprintf(buf, "1. %s, %s: %s\n", md(c.session), md(c.where()), md(c.changeText()))
+		}
+	}
+	if note := moreChangedText(more); note != "" {
+		fmt.Fprintf(buf, "\n%s\n", md(note))
+	}
 	fmt.Fprintf(buf, "\n- **sessions:** %s\n- **replays:** %s\n", md(counts(sessions)), md(counts(replays)))
 	if at := r.divergedAt(); at != "" {
 		fmt.Fprintf(buf, "- **diverged at:** %s\n", md(at))
@@ -67,9 +79,6 @@ func (r checkReport) writeMarkdown(buf *bytes.Buffer) {
 	}
 	if r.interrupted {
 		buf.WriteString("- **interrupted:** the replays that never started are skipped\n")
-	}
-	if !r.budgetRefused {
-		fmt.Fprintf(buf, "- **replays in:** %s\n", md(r.out))
 	}
 	buf.WriteString("\n")
 }
