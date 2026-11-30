@@ -18,7 +18,8 @@ type Tx struct {
 	// of the transaction: a streamed response writes hundreds of chunks in one
 	// batch, and re-parsing the INSERT per row dominated the cost. database/sql
 	// closes statements prepared on a Tx when it commits or rolls back, and
-	// Cassette.Write is the only place a Tx is created, so nothing leaks.
+	// every Tx (Cassette.Write, Cassette.ReplaceEvents) wraps a sql.Tx that always
+	// ends in one of them, so nothing leaks.
 	chunkStmt, blobStmt *sql.Stmt
 }
 
