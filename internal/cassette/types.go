@@ -28,6 +28,15 @@ const (
 	ModeLiveTools Mode = "live-tools"
 )
 
+// Valid reports whether m is one of the four modes of a session.
+func (m Mode) Valid() bool {
+	switch m {
+	case ModeRecord, ModeExact, ModeSwapModel, ModeLiveTools:
+		return true
+	}
+	return false
+}
+
 // ForwardsLLM reports whether the mode sends LLM requests upstream instead of
 // serving them from the cassette.
 func (m Mode) ForwardsLLM() bool { return m == ModeSwapModel }
