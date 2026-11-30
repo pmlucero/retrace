@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/pmlucero/retrace/main/docs/schema/insights.v1.json",
+  "title": "retrace show --insights --json, format_version 1",
+  "description": "The document that `retrace show <id> --insights --json` writes (spec §9.6.1). Values read from a cassette, such as tool names and error messages, are not constrained further than their type and are not escaped: a cassette is untrusted input, and this is the faithful form (spec §10). Objects are open: consumers must ignore members they do not know (spec §8.4).",
+  "type": "object",
+  "required": ["format_version", "session", "dropped_events", "findings"],
+  "properties": {
+    "format_version": {
+      "description": "Incremented, with a new schema file, by any change that is not backward compatible.",
+      "const": 1
+    },
+    "session": { "description": "The id of the session analyzed.", "type": "string" },
+    "dropped_events": {
+      "description": "The session's dropped_events (spec §7.7). When it is greater than zero, a missing event can hide or create a finding.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "findings": {
+      "description": "Ordered by seq and then by rule id. Empty when there are none.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/truncated_response" },
+          { "$ref": "#/$defs/cost_hotspot" },
+          { "$ref": "#/$defs/duplicate_tool_call" },
+          { "$ref": "#/$defs/tool_error_retry" },
+          { "$ref": "#/$defs/no_prompt_cache" }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "seq": { "description": "A value read from the cassette, not constrained further.", "type": "integer" },
+    "seqs": {
+      "description": "Every seq, ascending.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/seq" },
+      "minItems": 2
+    },
+    "truncated_response": {
+      "type": "object",
+      "required": ["rule", "seq", "evidence"],
+      "properties": {
+        "rule": { "const": "truncated-response" },
+        "seq": { "description": "The model_response whose stop_reason is max_tokens.", "$ref": "#/$defs/seq" },
+        "evidence": {
+          "type": "object",
+          "required": ["model", "tokens_out"],
+          "properties": {
+            "model": { "type": ["string", "null"] },
+            "tokens_out": { "type": ["integer", "null"] }
+          }
+        }
+      }
+    },
+    "cost_hotspot": {
+      "type": "object",
+      "required": ["rule", "seq", "evidence"],
+      "properties": {
+        "rule": { "const": "cost-hotspot" },
+        "seq": { "description": "The model_response that holds more than half of the session's estimated cost.", "$ref": "#/$defs/seq" },
+        "evidence": {
+          "type": "object",
+          "required": ["cost_usd", "session_cost_usd", "share", "responses"],
+          "properties": {
+            "cost_usd": { "description": "Estimated (spec §7.5).", "type": "number", "minimum": 0 },
+            "session_cost_usd": { "description": "The sum of the known costs of the session's responses. Estimated.", "type": "number", "exclusiveMinimum": 0 },
+            "share": { "description": "cost_usd / session_cost_usd, not rounded.", "type": "number", "exclusiveMinimum": 0.5, "maximum": 1 },
+            "responses": { "description": "The number of responses with a known cost.", "type": "integer", "minimum": 3 }
+          }
+        }
+      }
+    },
+    "duplicate_tool_call": {
+      "type": "object",
+      "required": ["rule", "seq", "evidence"],
+      "properties": {
+        "rule": { "const": "duplicate-tool-call" },
+        "seq": { "description": "The second successful tool_call with the same key.", "$ref": "#/$defs/seq" },
+        "evidence": {
+          "type": "object",
+          "required": ["server", "tool", "seqs", "count"],
+          "properties": {
+            "server": { "description": "The tool_call's target without the mcp: prefix.", "type": "string" },
+            "tool": { "type": "string" },
+            "seqs": { "$ref": "#/$defs/seqs" },
+            "count": { "description": "The length of seqs.", "type": "integer", "minimum": 2 }
+          }
+        }
+      }
+    },
+    "tool_error_retry": {
+      "type": "object",
+      "required": ["rule", "seq", "evidence"],
+      "properties": {
+        "rule": { "const": "tool-error-retry" },
+        "seq": { "description": "The first tool_call after the failed one with the same key.", "$ref": "#/$defs/seq" },
+        "evidence": {
+          "type": "object",
+          "required": ["server", "tool", "failed_seq", "error"],
+          "properties": {
+            "server": { "description": "The tool_call's target without the mcp: prefix.", "type": "string" },
+            "tool": { "type": "string" },
+            "failed_seq": { "description": "The tool_call whose tool_result has status error.", "$ref": "#/$defs/seq" },
+            "error": { "description": "The tool_result's error, as stored.", "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "no_prompt_cache": {
+      "type": "object",
+      "required": ["rule", "seq", "evidence"],
+      "properties": {
+        "rule": { "const": "no-prompt-cache" },
+        "seq": { "description": "The first response counted.", "$ref": "#/$defs/seq" },
+        "evidence": {
+          "type": "object",
+          "required": ["seqs", "tokens_in", "responses"],
+          "properties": {
+            "seqs": { "description": "The successful responses with tokens_in of 4096 or more and both cache counts 0, ascending.", "$ref": "#/$defs/seqs" },
+            "tokens_in": { "description": "The sum of their tokens_in.", "type": "integer", "minimum": 8192 },
+            "responses": { "description": "The number of responses with status ok.", "type": "integer", "minimum": 2 }
+          }
+        }
+      }
+    }
+  }
+}

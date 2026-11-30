@@ -1,7 +1,7 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.44
+- Version: 0.45
 - Last updated: 2026-11-30
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
@@ -643,13 +643,55 @@ When a session has `dropped_events > 0` (§7.7), its `STATUS` is followed by `+g
 ### 9.6 `retrace show`
 
 ```text
-retrace show <id> [--json] [--raw <interaction-id>]
+retrace show <id> [--json] [--raw <interaction-id>] [--insights]
 ```
 
 - The default output is the session summary (metadata and totals, §8.2) followed by a timeline of events: `seq`, relative time, `source → target`, kind, tool, arguments (truncated), status. The relative time counts from the session's `created_at`. Arguments are compact JSON, cut after 60 characters with `…`. Text from the cassette, here and in `--raw`, is escaped as in §10.
 - When `dropped_events > 0` (§7.7), the summary warns that the event log is incomplete and gives the count, and the timeline shows a marker line where `seq` values are missing, with how many events are missing there. `--json` emits only the events that exist; consumers find gaps from `seq`.
 - `--json`: emits events as JSONL, one event per line, as a stable format. Each line is an object with one member per column of the `events` table (§7.4), named as the column, with `null` for a null value. `arguments` and `result` are the stored JSON values. A stored value that is not valid JSON, which a valid cassette never holds, is emitted as a JSON string, with invalid UTF-8 replaced by U+FFFD. Invalid UTF-8 in any string of the output is replaced the same way: each run of invalid bytes becomes one U+FFFD, so the output does not depend on the Go version that built retrace, and it may be shorter than the stored bytes. `--raw` gives the stored size of a body or chunk that is not UTF-8. A stored number that is not finite, such as a `cost_usd` of `+Inf`, is emitted as `null`, so that one bad value does not stop the stream either. `started_at` is RFC 3339, in UTC for a valid cassette (§7.1), with the trailing zeros of the fraction left out (`2026-10-23T09:30:02Z`, `2026-10-23T09:30:02.5Z`), unlike the stored form of §7.1. Consumers parse it as RFC 3339 and do not assume six fractional digits.
 - `--raw`: dumps one interaction (headers, bodies, SSE chunks with offsets), as stored, after redaction. A body or chunk that is not valid UTF-8 is shown as `<n bytes, not UTF-8>`. `--raw` with `--json` is a usage error.
+
+#### 9.6.1 Insights
+
+`show <id> --insights` reports facts about one recorded session that point at what to change before re-running it with `record`, `run` or `check`: a truncated response, a turn that dominates the cost, repeated tool calls, retries of a failing call, and large prompts sent without prompt caching ([ADR 0018](../adr/0018-session-insights.md)). It replaces the summary and the timeline. It reads only the session's `events` (§7.4), never the interactions or their bodies, opens the cassette read-only as `show` does, and makes no network request.
+
+Findings are facts with their evidence. They are never combined into a score, and they never change the exit code: `show --insights` exits `0` with or without findings, and its errors use the exit codes of `show`. `--insights` with `--raw` is a usage error (exit `2`).
+
+**Terms.** A *response* is a `model_response` event. A *call* is a `tool_call` event, and its *result* is the first `tool_result` event whose `parent_seq` is the call's `seq`. A call's *server* is its `target` without the `mcp:` prefix. A call's *key* is its server, its `tool` and its canonical arguments, compared as in the linking of a `tool_call` to a `tool_use` (§7.4): keys sorted, number text kept, absent arguments compared as `{}`. A call whose `tool` is null, or whose arguments cannot be decoded, has no key and takes part in no rule. A cost is *known* when `cost_usd` is not null, finite and not negative. The rules read every event whatever its `provenance`.
+
+**Rules.** Each rule is computed on its own, and the thresholds are fixed:
+
+| Rule | Fires when | Finding's `seq` | Evidence |
+|---|---|---|---|
+| `truncated-response` | A response has `result.stop_reason` equal to `"max_tokens"`. One finding per such response. | The response | `model`, `tokens_out` |
+| `cost-hotspot` | Every response with `status = ok` has a known cost, at least 3 responses have a known cost (whatever their `status`, since a failed response with usage was billed), their sum is greater than zero, and one response's cost is more than half of that sum. At most one finding per session. | The response | `cost_usd`, `session_cost_usd` (the sum), `share` (`cost_usd / session_cost_usd`), `responses` (the number of responses with a known cost) |
+| `duplicate-tool-call` | Two or more calls with the same key have a result with `status = ok`. One finding per key. | The second of those calls | `server`, `tool`, `seqs` (those calls, ascending), `count` |
+| `tool-error-retry` | A call's result has `status = error`, and a later call has the same key. One finding per failed call. | The first later call with that key | `server`, `tool`, `failed_seq` (the failed call), `error` (its result's `error`, or null) |
+| `no-prompt-cache` | At least 2 responses have `status = ok`, `tokens_in` of 4096 or more, and `tokens_cache_read` and `tokens_cache_write` both equal to `0`. At most one finding per session. | The first of those responses | `seqs` (those responses, ascending), `tokens_in` (the sum of their `tokens_in`), `responses` (the number of responses with `status = ok`) |
+
+Why these thresholds:
+
+- `cost-hotspot`: "more than half" means one turn costs more than all the others together, and no two responses can both pass it, so the finding is one pointer, not a ranking. With 3 or more responses an even share is at most a third, so the response costs at least 1.5 times that. With 1 or 2 responses a large share is expected and says nothing. When the cost of a successful response is unknown (§7.5), the sum is unknown, so no share is computed, rather than one computed over part of the session.
+- `duplicate-tool-call`: a second successful call with the same key returns data the agent already had, unless the tool's result changes between calls. The finding states the repetition. Whether the tool is idempotent is for the user to judge. Calls whose result is an error belong to `tool-error-retry`, and calls with no result are not counted, because their outcome is unknown.
+- `tool-error-retry`: a call repeated unchanged after it failed is likely to fail again unless the failure was transient. Every later identical call counts, not only the next call, because the agent may do other work in between.
+- `no-prompt-cache`: `tokens_in` counts the input tokens that were neither read from nor written to the prompt cache, so when both cache counts are `0` it is the whole prompt. 4096 tokens is the largest minimum cacheable prompt length that Anthropic documents for its models, so every prompt the rule counts was long enough to be cached on any model. A cache write costs more than a plain input token, and caching pays back only when a later request reads the prefix again, so a session needs at least two such responses before the rule fires. A null cache count is unknown, not `0`, and does not count.
+
+Findings are ordered by `seq` and then by rule id. A cost is never estimated beyond the recorded `cost_usd`: findings do not say how much a change would save.
+
+**Text output.** A header line with the session id and the number of findings (`no findings` when there are none), then one line per finding: `seq <n>`, the rule id and a sentence with its evidence. Costs are labeled `est.` (§7.5). Lists of `seq` values show at most 5 values and then `…`. Text from the cassette (tool and server names, error messages) is escaped as in §10, and an error message is cut after 60 characters with `…`, as `show` cuts arguments. When `dropped_events > 0`, a warning before the findings says that the event log is incomplete and gives the count, because a missing event can hide or create a finding.
+
+```text
+$ retrace show s1 --insights
+s1  4 findings
+seq 3   no-prompt-cache      6 of 8 responses sent 4096+ input tokens with no prompt cache: 92410 tokens (seq 3, 5, 9, 13, 17, …)
+seq 20  duplicate-tool-call  github search_issues called 3 times with identical arguments (seq 18, 20, 22)
+seq 26  tool-error-retry     github get_issue called again with identical arguments after it failed at seq 24: 404: not found
+seq 31  truncated-response   stop_reason max_tokens after 4096 output tokens (claude-sonnet-4-5)
+```
+
+The ids, names and values above are illustrative. Golden files pin the exact text.
+
+**`--insights --json`** emits one JSON document on stdout, unlike `show --json`, which emits events as JSONL. The document has a top-level `format_version` (`1`), the session id as `session`, its `dropped_events`, and `findings`: an array, empty when there are none, in the order above, of objects with `rule`, `seq` and `evidence`, whose members are those of the rules table. Every `seq` list is complete. Its JSON Schema is committed as `docs/schema/insights.v1.json`, with the compatibility rule of `diff`'s schema (§8.4). Values from the cassette are emitted unescaped, and invalid UTF-8 in any string is replaced as in `show --json` (§9.6).
 
 ### 9.7 Exit codes
 
@@ -887,6 +929,12 @@ Each criterion is verified by an automated test unless marked *(manual)*. "Fake 
 - **AC-55** In the divergence report (§6.4) and in `diff` text output (§8.4), two string values longer than 80 characters that first differ at position 60 or 100 show, on each side, a window of at most 80 characters that begins with `…` and starts 20 characters before that position; one that would start inside a JSON escape sequence starts at the escape instead. When they first differ at position 59, both are cut at the end, as before, and so are values that are not both strings. When only one string is longer than 80 characters, the other is shown whole. Golden files pin each of these outputs. `diff --format json` is unchanged.
 - **AC-56** `check` on a corpus whose replays diverge shows, in its text output and in its `--markdown` file, the step, event kind, tool and first diff entry of each divergence point, formatted as in §6.4, a long string with a window included, taken from the replay with the lowest `k` (§9.9.4) that diverged there. A divergence point whose diff has no entry shows none and is still listed on its session's line. With more than 20 divergence points that have a diff entry, the first 20 show it and one line gives the number of the others; points without an entry do not count toward the 20. A diff entry with Markdown markup in it is escaped. The `--markdown` file has no `--out` directory, and the text output still has it. Golden files pin these outputs. `check --format json` is unchanged.
 
+### Insights
+
+- **AC-57** Each insight rule of §9.6.1 fires on a session built for it and stays silent on its near miss: `truncated-response` on a response with `stop_reason` `max_tokens` and not on `end_turn`; `cost-hotspot` on one of 3 priced responses holding more than half of the cost, also when one of the 3 has `status = error` and a known cost, and not at exactly half, not with 2 responses, and not when a response with `status = ok` has a null cost; `duplicate-tool-call` once, at the second call, for two successful calls whose arguments differ only in key order, and not for the same tool on another server or when one of the results is an error; `tool-error-retry` at the retry, with `failed_seq`, for a failed call followed later by an identical one, and not when the later call's arguments differ; `no-prompt-cache` for two successful responses with `tokens_in` 4096 and both cache counts `0`, and not with 4095, with one such response, with a non-zero cache count, or with a null cache count.
+- **AC-58** `show <id> --insights` and `show <id> --insights --json` on a session with findings of every rule, and on one with none, match golden files, exit `0`, and leave the cassette file unchanged. Findings are ordered by `seq` and then rule id. The JSON validates against `docs/schema/insights.v1.json`, and a session with none prints `no findings` and `"findings": []`. For a session with `dropped_events > 0`, the text warns with the count and the JSON reports `dropped_events`.
+- **AC-59** `show <id> --insights --raw 1` exits `2`. A tool name, a server name and a tool error that hold ESC (`\x1b`), a C1 control (U+009B) and a bidi control (U+202E) are printed escaped in the text output (§10) and as stored in `--insights --json`.
+
 ### Demo (manual)
 
 - **AC-23** The repo contains a demo agent that uses two MCP servers. The README GIF shows record → exact replay → swap-model with divergence → diff.
@@ -899,5 +947,6 @@ Each criterion is verified by an automated test unless marked *(manual)*. "Fake 
 - MCP stdio transport (wrapper process), replay of server-initiated messages (`GET` stream, sampling, elicitation).
 - User-defined matching ignore rules (`--ignore <jsonpath>`).
 - `retrace proxy` (proxy without a child process), `retrace export` (JSONL), `retrace scan` (secret detection), OpenTelemetry export.
+- Insights (§9.6.1): rules that read request bodies (an unchanged prefix resent uncached), context growth over a session, estimated savings, configurable thresholds, an exit code for findings, and insight deltas in `diff`.
 - `check` (§9.9): parallel replays (`--jobs`), a failure threshold on divergence rates, starting and stopping MCP servers for `live-tools`, and `--cwd` for `run`.
 - A `retrace.yaml` configuration file for MCP servers, the listen address, redaction rules and the Anthropic upstream. Reading YAML needs a new dependency and an ADR. In the MVP, configuration is given with flags.
