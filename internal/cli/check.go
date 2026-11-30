@@ -128,6 +128,7 @@ func parseCheckFlags(env *Env, args []string) (checkOptions, int, bool) {
 		}
 		seen[id] = true
 	}
+	onMissMsg := onMissError(ro.onMiss)
 	switch {
 	case ro.command != nil && len(ro.command) == 0:
 		return usage("no agent command after '--'")
@@ -143,8 +144,8 @@ func parseCheckFlags(env *Env, args []string) (checkOptions, int, bool) {
 		return usage("--anthropic-upstream is only used with --model: the LLM is answered from the cassette")
 	case len(ro.mcp) > 0 && !ro.mode().ForwardsMCP():
 		return usage("--mcp is only used with --tools live: MCP is answered from the cassette")
-	case onMissError(ro.onMiss) != "":
-		return usage(onMissError(ro.onMiss))
+	case onMissMsg != "":
+		return usage(onMissMsg)
 	case ro.grace < 0:
 		return usage(fmt.Sprintf("--grace %s: want a duration of 0 or more", ro.grace))
 	case opts.timeout < 0:
