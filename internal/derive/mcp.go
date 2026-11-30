@@ -225,17 +225,15 @@ func compact(v json.RawMessage) json.RawMessage {
 
 // InitializeResult returns the result of the last initialize request that
 // interaction in carries and that its response answers, JSON or SSE, with a
-// protocol version. ok is false when there is none. Bodies that are not
+// protocol version. request must be the request body of in, the one stored
+// under in.RequestBlob, and nil when in has none; in.RequestBlob itself is not
+// read. ok is false when there is no such result. Bodies that are not
 // JSON-RPC are opaque, not errors.
-func InitializeResult(ctx context.Context, c *cassette.Cassette, in cassette.Interaction) (_ mcp.InitializeResult, ok bool, _ error) {
-	if in.RequestBlob == nil {
+func InitializeResult(ctx context.Context, c *cassette.Cassette, in cassette.Interaction, request []byte) (_ mcp.InitializeResult, ok bool, _ error) {
+	if request == nil {
 		return mcp.InitializeResult{}, false, nil
 	}
-	data, err := c.Blob(ctx, *in.RequestBlob)
-	if err != nil {
-		return mcp.InitializeResult{}, false, err
-	}
-	req, err := mcp.ParseBody(data)
+	req, err := mcp.ParseBody(request)
 	if err != nil || !slices.ContainsFunc(req.Messages, func(m mcp.Message) bool {
 		return m.Kind == mcp.Request && m.Method == mcp.MethodInitialize
 	}) {

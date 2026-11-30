@@ -6,6 +6,7 @@ package mcpmeta
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -76,36 +77,48 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 	for i, sv := range servers {
 		upstreams[i] = "mcp:" + sv.Name
 	}
-	all, err := c.InteractionsFiltered(ctx, cassette.InteractionFilter{
-		Channel: "mcp", Method: http.MethodPost, Upstreams: upstreams})
-	if err != nil {
-		return err
-	}
-	// Newest first, so the scan stops once every server has its answer.
-	done := make([]bool, len(servers))
-	resolved := 0
-	for _, in := range slices.Backward(all) {
-		if resolved == len(servers) {
-			break
-		}
+	// Oldest first, in pages with their request bodies, so the last answer of
+	// each server wins. The scan has no early stop: it reads every MCP
+	// interaction of the session, once, at the end of it. Paging keeps memory
+	// bounded, and one paged pass costs less than one blob query per candidate
+	// even when every server initialized first (#277). An error on an
+	// interaction counts only when no later one of the same server resolved, as
+	// when reading newest first.
+	failed := make([]error, len(servers))
+	anyResolved := false
+	err = c.EachInteractionWithRequest(ctx, cassette.InteractionFilter{
+		Channel: "mcp", Method: http.MethodPost, Upstreams: upstreams}, func(r cassette.InteractionWithRequest) error {
+		in := r.Interaction
 		if in.Incomplete() {
-			continue
+			return nil
 		}
 		i := slices.IndexFunc(servers, func(sv Server) bool { return "mcp:"+sv.Name == in.Upstream })
-		if i < 0 || done[i] {
-			continue
+		if i < 0 { // unreachable: the Upstreams filter selects only these servers
+			return nil
 		}
-		res, ok, err := derive.InitializeResult(ctx, c, in)
+		if r.RequestErr != nil {
+			failed[i] = r.RequestErr
+			return nil
+		}
+		res, ok, err := derive.InitializeResult(ctx, c, in, r.Request)
 		if err != nil {
-			return err
+			failed[i] = err
+			return nil
 		}
 		if ok {
 			servers[i].ProtocolVersion, servers[i].ServerInfo = res.ProtocolVersion, res.ServerInfo
-			done[i] = true
-			resolved++
+			failed[i] = nil
+			anyResolved = true
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if resolved == 0 {
+	if err := errors.Join(failed...); err != nil {
+		return err
+	}
+	if !anyResolved {
 		return nil
 	}
 	data, err := json.Marshal(servers)
