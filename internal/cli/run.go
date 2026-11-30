@@ -149,6 +149,7 @@ func parseRunFlags(env *Env, args []string) (runOptions, int, bool) {
 	if opts.command != nil && opts.recorded {
 		return opts, usageError(env.Stderr, "give the agent command after '--' or --recorded-command, not both"), false
 	}
+	onMissMsg := onMissError(opts.onMiss)
 	switch {
 	case opts.tools != "frozen" && opts.tools != "live":
 		return opts, usageError(env.Stderr, fmt.Sprintf("--tools %q: want frozen or live", opts.tools)), false
@@ -160,8 +161,8 @@ func parseRunFlags(env *Env, args []string) (runOptions, int, bool) {
 		return opts, usageError(env.Stderr, "--anthropic-upstream is only used with --model: the LLM is answered from the cassette"), false
 	case len(opts.mcp) > 0 && !opts.mode().ForwardsMCP():
 		return opts, usageError(env.Stderr, "--mcp is only used with --tools live: MCP is answered from the cassette"), false
-	case onMissError(opts.onMiss) != "":
-		return opts, usageError(env.Stderr, onMissError(opts.onMiss)), false
+	case onMissMsg != "":
+		return opts, usageError(env.Stderr, onMissMsg), false
 	case opts.grace < 0:
 		return opts, usageError(env.Stderr, fmt.Sprintf("--grace %s: want a duration of 0 or more", opts.grace)), false
 	}
