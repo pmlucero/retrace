@@ -79,8 +79,11 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 	}
 	// Oldest first, in pages with their request bodies, so the last answer of
 	// each server wins. The scan has no early stop: it reads every MCP
-	// interaction of the session, once, at the end of it. An error on an interaction counts only when no later
-	// one of the same server resolved, as when reading newest first.
+	// interaction of the session, once, at the end of it. Paging keeps memory
+	// bounded, and one paged pass costs less than one blob query per candidate
+	// even when every server initialized first (#277). An error on an
+	// interaction counts only when no later one of the same server resolved, as
+	// when reading newest first.
 	failed := make([]error, len(servers))
 	anyResolved := false
 	err = c.EachInteractionWithRequest(ctx, cassette.InteractionFilter{
@@ -90,7 +93,7 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 			return nil
 		}
 		i := slices.IndexFunc(servers, func(sv Server) bool { return "mcp:"+sv.Name == in.Upstream })
-		if i < 0 {
+		if i < 0 { // unreachable: the Upstreams filter selects only these servers
 			return nil
 		}
 		if r.RequestErr != nil {
