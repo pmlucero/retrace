@@ -1,0 +1,7 @@
+gappy  5 findings
+warning: the event log is incomplete: 3 events were not written, so the totals may be low
+seq 1   no-prompt-cache      6 of 6 responses sent 4096+ input tokens with no prompt cache: 30000 tokens (seq 1, 2, 3, 4, 5, …)
+seq 6   cost-hotspot         80.0% of the session's estimated cost ($0.20 of $0.25 est., 6 responses)
+seq 6   truncated-response   stop_reason max_tokens after 4096 output tokens (claude-sonnet-4-5)
+seq 12  duplicate-tool-call  shop search called 2 times with identical arguments (seq 10, 12)
+seq 16  tool-error-retry     shop get called again with identical arguments after it failed at seq 14: 404: not found xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
