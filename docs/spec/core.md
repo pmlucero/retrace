@@ -1,8 +1,8 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.42
-- Last updated: 2026-11-29
+- Version: 0.43
+- Last updated: 2026-11-30
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
 
@@ -280,7 +280,11 @@ retrace: replay 20261023-checkout.swap-model.1 diverged from 20261023-checkout
 ```
 
 - The first-miss line names the upstream and the request: for MCP, the JSON-RPC method, plus the tool name for `tools/call` (`batch` for a batch); for the LLM, the HTTP method and path.
-- Each diff entry (§5 step 4) gives its path and `expected → received`. Values are compact JSON. A missing side is `(missing)`, and a value longer than 80 characters is cut and ends with `…`. A truncated diff ends with a line that says more paths differ.
+- Each diff entry (§5 step 4) gives its path and `expected → received`. Values are compact JSON. A missing side is `(missing)`. A truncated diff ends with a line that says more paths differ.
+- A value longer than 80 characters is shortened to 80 characters, `…` marks included. Characters are Unicode code points of the compact JSON form, counted before the escaping of §10. A byte that is not valid UTF-8 counts as one character.
+  - Usually the value is cut at the end and ends with `…`.
+  - When both sides are JSON strings, at least one of them is longer than 80 characters, and the first character where they differ is at position 60 or later (counting from 0), the end cut would hide the change. Each side longer than 80 characters then shows a window instead: it starts 20 characters before that position, begins with `…`, and ends with `…` when the value goes on past the window. A side of 80 characters or fewer is shown whole. A window never starts inside a JSON escape sequence (`\"`, `\\`, `\n`, `\uXXXX`, and a surrogate pair `\uXXXX\uXXXX` as one sequence): it moves back to the start of the escape, so the change can sit up to 11 characters further into the window.
+  - For example, two tool results that share their first 100 characters and differ only in a `status` field show, on each side, the text just before the field and its own `status` value, instead of the same 80-character prefix on both sides.
 - Text from the cassette is escaped as in §10.
 - When there is no diff, the report says why: the matching recording is incomplete (record the session again), the request could not be redacted, no recorded request was left to compare against, or the two canonical forms are equal.
 - `misses` counts the misses of the session.
@@ -518,7 +522,7 @@ duration     38.2s                         11.9s
 
 The model names and values above are illustrative.
 
-- Each argument-level diff entry gives its path and `expected → received`, formatted as in the divergence report (§6.4): compact JSON values, `(missing)` for a side without the path, and values longer than 80 characters cut with `…`.
+- Each argument-level diff entry gives its path and `expected → received`, formatted as in the divergence report (§6.4): compact JSON values, `(missing)` for a side without the path, and values longer than 80 characters shortened as §6.4 says, with a window around the change for long strings.
 - When text differs in steps that are not compared, a line says so, e.g. `text differs in steps 2, 5 (not compared; use --text)`.
 
 `--format json` emits a stable JSON document with the same information, for CI and for the future UI. It has a top-level `format_version` (`1`), and its JSON Schema is committed in the repository as `docs/schema/diff.v1.json`. A change that is not backward compatible increments `format_version` and adds a new schema file. Adding a member to an object is backward compatible and keeps the version, so consumers MUST ignore members they do not know. A compatible addition updates `docs/schema/diff.v1.json` in place, and the added member is not `required`, so documents from earlier releases with the same `format_version` stay valid. Removing or renaming a member, changing its type or its meaning, and adding a value to an enumerated member (such as an event kind) are not backward compatible. Text differences are listed in `text_differences`, as step numbers. It is always present, and empty under `--text`, where text is part of the comparison. Invalid UTF-8 in a string is replaced as in `show --json` (§9.6): each run of invalid bytes becomes one U+FFFD.
@@ -872,6 +876,7 @@ Each criterion is verified by an automated test unless marked *(manual)*. "Fake 
 - **AC-52** `record` without `--redact` logs exactly one warning on stderr, before the agent starts, that says bodies are stored unredacted and names `--redact`. With one `--redact` rule, or with `--log-level error`, it logs none. `--redact-header` rules alone do not silence it. `record --help` says that bodies are stored unredacted unless `--redact` is given.
 - **AC-53** In record mode and in exact mode: a request whose body stops arriving gets HTTP `408` after the body-read deadline, while a body that keeps arriving slowly for longer than the deadline is read whole; with the limit's requests in flight, one more gets HTTP `503` (type `overloaded_error` on the LLM route) and, after one of them ends or is rejected, the next one is served; the connection is closed after a `408` and a `503`; a connection idle for longer than the idle timeout is closed; an SSE response that lasts longer than the body-read deadline is delivered whole and unbuffered. None of the rejected requests is forwarded or recorded. Tests shorten the deadline, the limit and the idle timeout through an internal option of the proxy, not a flag.
 - **AC-54** A cassette whose `session.mode` is not `record`, `exact`, `swap-model` or `live-tools` cannot be read (§7.2): `ls` skips it with a warning and exits `0`, `show` and `run` exit `1` with no replay started and no request to the fake upstreams, and the file's content is not modified.
+- **AC-55** In the divergence report (§6.4) and in `diff` text output (§8.4), two string values longer than 80 characters that first differ at position 60 or 100 show, on each side, a window of at most 80 characters that begins with `…` and starts 20 characters before that position; one that would start inside a JSON escape sequence starts at the escape instead. When they first differ at position 59, both are cut at the end, as before, and so are values that are not both strings. When only one string is longer than 80 characters, the other is shown whole. Golden files pin each of these outputs. `diff --format json` is unchanged.
 
 ### Demo (manual)
 
