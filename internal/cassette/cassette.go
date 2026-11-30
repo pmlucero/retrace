@@ -32,9 +32,8 @@ var (
 	// OpenForRead.
 	ErrReadOnly = errors.New("cassette was opened for reading")
 	// ErrInvalidMode is returned by Session for a session whose mode is not one
-	// of the four modes (spec §7.2): the cassette cannot be read.
+	// of the four modes (spec §7.2).
 	ErrInvalidMode = errors.New("session has an unknown mode")
-
 	// ErrNotCassette is returned by Open for a file that was never a cassette:
 	// schema version 0, such as a foreign SQLite database or an empty file.
 	ErrNotCassette = errors.New("not a retrace cassette")

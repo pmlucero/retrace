@@ -1,30 +1,51 @@
 package cassette
 
-import "testing"
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+)
 
-func TestModePredicates(t *testing.T) {
-	tests := []struct {
-		mode                     Mode
-		forwardsLLM, forwardsMCP bool
-		queuesLLM                bool
-	}{
-		{ModeRecord, false, false, true},
-		{ModeExact, false, false, true},
-		{ModeSwapModel, true, false, false},
-		{ModeLiveTools, false, true, true},
-		{Mode("garbage"), false, false, true},
+// AC-54
+func TestModeValid(t *testing.T) {
+	for m, want := range map[Mode]bool{
+		ModeRecord: true, ModeExact: true, ModeSwapModel: true, ModeLiveTools: true,
+		"": false, "rewind": false, "Record": false,
+	} {
+		if got := m.Valid(); got != want {
+			t.Errorf("Mode(%q).Valid() = %v, want %v", m, got, want)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(string(tt.mode), func(t *testing.T) {
-			if got := tt.mode.ForwardsLLM(); got != tt.forwardsLLM {
-				t.Errorf("ForwardsLLM = %v, want %v", got, tt.forwardsLLM)
-			}
-			if got := tt.mode.ForwardsMCP(); got != tt.forwardsMCP {
-				t.Errorf("ForwardsMCP = %v, want %v", got, tt.forwardsMCP)
-			}
-			if got := tt.mode.QueuesLLM(); got != tt.queuesLLM {
-				t.Errorf("QueuesLLM = %v, want %v", got, tt.queuesLLM)
-			}
-		})
+}
+
+// AC-54
+func TestSessionRejectsUnknownMode(t *testing.T) {
+	ctx := context.Background()
+	c, path := newCassette(t)
+	write(t, c, func(tx *Tx) error { return tx.InsertSession(ctx, testSession()) })
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The schema's CHECK would refuse the update, as it refuses retrace's own writes.
+	for _, s := range []string{"PRAGMA ignore_check_constraints = ON", "UPDATE session SET mode = 'rewind'"} {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer r.Close()
+	if _, err := r.Session(ctx); !errors.Is(err, ErrInvalidMode) {
+		t.Errorf("Session: err = %v, want ErrInvalidMode", err)
 	}
 }
