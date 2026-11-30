@@ -78,11 +78,11 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 		upstreams[i] = "mcp:" + sv.Name
 	}
 	// Oldest first, in pages with their request bodies, so the last answer of
-	// each server wins. An error on an interaction counts only when no later
+	// each server wins. The scan has no early stop: it reads every MCP
+	// interaction of the session, once, at the end of it. An error on an interaction counts only when no later
 	// one of the same server resolved, as when reading newest first.
-	resolvedBy := make([]bool, len(servers))
 	failed := make([]error, len(servers))
-	resolved := 0
+	anyResolved := false
 	err = c.EachInteractionWithRequest(ctx, cassette.InteractionFilter{
 		Channel: "mcp", Method: http.MethodPost, Upstreams: upstreams}, func(r cassette.InteractionWithRequest) error {
 		in := r.Interaction
@@ -105,10 +105,7 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 		if ok {
 			servers[i].ProtocolVersion, servers[i].ServerInfo = res.ProtocolVersion, res.ServerInfo
 			failed[i] = nil
-			if !resolvedBy[i] {
-				resolvedBy[i] = true
-				resolved++
-			}
+			anyResolved = true
 		}
 		return nil
 	})
@@ -118,7 +115,7 @@ func StoreServerInfo(ctx context.Context, c *cassette.Cassette) error {
 	if err := errors.Join(failed...); err != nil {
 		return err
 	}
-	if resolved == 0 {
+	if !anyResolved {
 		return nil
 	}
 	data, err := json.Marshal(servers)

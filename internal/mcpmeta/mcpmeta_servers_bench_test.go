@@ -13,9 +13,9 @@ import (
 
 // BenchmarkStoreServerInfoServers measures StoreServerInfo when every server
 // answered initialize at the start of the session, followed by 2000 MCP calls
-// spread over the servers and 1000 LLM calls. The newest-first scan has to
-// walk back through nearly every MCP interaction before it finds the last
-// server's initialize.
+// spread over the servers and 1000 LLM calls. The paged oldest-first
+// scan reads every MCP interaction with its request body, whatever the
+// servers answered.
 func BenchmarkStoreServerInfoServers(b *testing.B) {
 	for _, n := range []int{1, 10, 50} {
 		b.Run(fmt.Sprintf("servers=%d", n), func(b *testing.B) {
