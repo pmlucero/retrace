@@ -493,7 +493,12 @@ func checkOne(ctx context.Context, env *Env, opts checkOptions, s cassette.Sessi
 	if env.afterReplay != nil {
 		env.afterReplay(res.Path)
 	}
-	srcEvents, err := src.Events(ctx)
+	var srcEvents []cassette.Event
+	if env.sourceEvents != nil {
+		srcEvents, err = env.sourceEvents(ctx, src)
+	} else {
+		srcEvents, err = src.Events(ctx)
+	}
 	if err != nil {
 		r := fail("reading the source", err)
 		r.costUnknown = true

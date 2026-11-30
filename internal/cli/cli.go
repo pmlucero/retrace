@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/pmlucero/retrace/internal/agentrun"
+	"github.com/pmlucero/retrace/internal/cassette"
 	"github.com/pmlucero/retrace/internal/replay/session"
 )
 
@@ -58,6 +59,10 @@ type Env struct {
 	// once its agent has run; nil does nothing. Tests set it to make the
 	// replay unreadable.
 	afterReplay func(path string)
+
+	// sourceEvents replaces how check reads the source cassette's events; nil
+	// uses the cassette's own. Tests set it to make the read fail.
+	sourceEvents func(ctx context.Context, src *cassette.Cassette) ([]cassette.Event, error)
 }
 
 // command is one retrace subcommand. run returns the process exit code.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -13,8 +14,8 @@ import (
 )
 
 // AC-43: checkOne marks a replay's cost as unknown when its execution fails,
-// or when the replay cannot be read after the agent ran, so the budget counts
-// it at its estimate (spec §9.9.6).
+// or when the replay or the source cannot be read after the agent ran, so the
+// budget counts it at its estimate (spec §9.9.6).
 func TestCheckOneMarksCostUnknown(t *testing.T) {
 	dir := t.TempDir()
 	recordHelperSession(t, dir, "a", fakeAnthropic(t).URL)
@@ -35,12 +36,16 @@ func TestCheckOneMarksCostUnknown(t *testing.T) {
 		name   string
 		insert session.InsertFunc
 		after  func(string)
+		source func(context.Context, *cassette.Cassette) ([]cassette.Event, error)
 	}{
-		{"execution fails", failingInsert, nil},
+		{"execution fails", failingInsert, nil, nil},
 		{"replay unreadable", nil, func(path string) {
 			if err := os.WriteFile(path, []byte("not a cassette"), 0o600); err != nil {
 				t.Errorf("corrupting the replay: %v", err)
 			}
+		}, nil},
+		{"source unreadable", nil, nil, func(context.Context, *cassette.Cassette) ([]cassette.Event, error) {
+			return nil, errors.New("source events unreadable")
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,6 +53,7 @@ func TestCheckOneMarksCostUnknown(t *testing.T) {
 				Globals: Globals{Dir: dir}, Stdout: io.Discard, Stderr: io.Discard,
 				Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Getenv: fakeEnv(nil),
 				insertSession: tt.insert, afterReplay: tt.after,
+				sourceEvents: tt.source,
 			}
 			opts := checkOptions{repeat: 1, run: runOptions{command: []string{"true"}, onMiss: "strict"}}
 			out := filepath.Join(t.TempDir(), "out")
