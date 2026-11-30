@@ -7,10 +7,11 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/pmlucero/retrace/internal/cassette"
 	"github.com/pmlucero/retrace/internal/diff"
+	"github.com/pmlucero/retrace/internal/divergence"
 	"github.com/pmlucero/retrace/internal/summary"
 )
 
@@ -156,6 +157,68 @@ func (s checkSession) pointsText() string {
 	return strings.Join(parts, ", ")
 }
 
+// maxChangedPoints is how many divergence points of a check show what
+// changed in the text and Markdown output (spec §9.9.7). Only points whose
+// diff has an entry count. --format json has them all.
+const maxChangedPoints = 20
+
+// changedPoint is a divergence point that shows what changed: its first diff
+// entry, from the replay with the lowest k that diverged there.
+type changedPoint struct {
+	session string
+	sessionPoint
+	entry divergence.Entry
+}
+
+// changedPoints lists, in the order of the session lines and of pointGroups
+// within each, the points that show what changed, at most maxChangedPoints,
+// and how many more there are. Text and Markdown both use it, so they cannot
+// disagree. s.replays is in k order.
+func (r checkReport) changedPoints() (shown []changedPoint, more int) {
+	for _, s := range r.sessions {
+		for _, g := range s.pointGroups() {
+			for _, rep := range s.replays {
+				if rep.point == nil || (sessionPoint{rep.point.Step, keyOf(*rep.point)}) != g.sessionPoint {
+					continue
+				}
+				if len(rep.point.Diff.Entries) > 0 {
+					if len(shown) < maxChangedPoints {
+						shown = append(shown, changedPoint{s.id, g.sessionPoint, rep.point.Diff.Entries[0]})
+					} else {
+						more++
+					}
+				}
+				break
+			}
+		}
+	}
+	return shown, more
+}
+
+// moreChangedText is the line about the points that are not shown, or "".
+func moreChangedText(more int) string {
+	if more == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s not shown; --format json has every divergence", plural(int64(more), "more divergence point"))
+}
+
+// where is "step 3 tool_use search_orders" for the point, escaped for text.
+func (p sessionPoint) where() string {
+	text := fmt.Sprintf("step %d %s", p.step, p.kind)
+	if p.tool != "" {
+		text += " " + printable(p.tool)
+	}
+	return text
+}
+
+// changeText is the entry as the divergence report formats it, escaped for
+// text: "$.status: "open" → (missing)".
+func (c changedPoint) changeText() string {
+	expected, received := diffValues(c.entry.Expected, c.entry.Received)
+	return fmt.Sprintf("%s: %s → %s", printable(c.entry.Path), expected, received)
+}
+
 // textSteps is the union of the steps whose texts differ in any replay.
 func (s checkSession) textSteps() []int {
 	var steps []int
@@ -286,8 +349,14 @@ func (r checkReport) writeText(w io.Writer) error {
 	}
 	fmt.Fprintf(&buf, "retrace check  %s  repeat %d  %s\n\n", mode, r.repeat, plural(int64(len(r.sessions)), "session"))
 
-	tw := tabwriter.NewWriter(&buf, 0, 0, 3, ' ', 0)
+	// The session ids are padded by hand: a tabwriter column block ends at a
+	// line without tabs, which the "what changed" lines are.
+	width := 0
+	for _, s := range r.sessions {
+		width = max(width, utf8.RuneCountInString(printable(s.id)))
+	}
 	sessions, replays, cost := r.tally()
+	changed, more := r.changedPoints()
 	for _, s := range r.sessions {
 		line := outcomesText(s.count)
 		if p := s.pointsText(); p != "" {
@@ -298,10 +367,16 @@ func (r checkReport) writeText(w io.Writer) error {
 		if note := textDiffersNote(s.textSteps()); note != "" {
 			line += "  " + note
 		}
-		fmt.Fprintf(tw, "  %s\t%s\n", printable(s.id), line)
+		id := printable(s.id)
+		fmt.Fprintf(&buf, "  %s%s   %s\n", id, strings.Repeat(" ", width-utf8.RuneCountInString(id)), line)
+		for _, c := range changed {
+			if c.session == s.id {
+				fmt.Fprintf(&buf, "      %s: %s\n", c.where(), c.changeText())
+			}
+		}
 	}
-	if err := tw.Flush(); err != nil {
-		return err
+	if note := moreChangedText(more); note != "" {
+		fmt.Fprintf(&buf, "  %s\n", note)
 	}
 	counts := func(n map[string]int) string { return outcomesText(func(o string) int { return n[o] }) }
 	fmt.Fprintf(&buf, "\nsessions     %s\nreplays      %s\n", counts(sessions), counts(replays))
