@@ -54,10 +54,10 @@ func TestCheckChangedGolden(t *testing.T) {
 	if err := r.writeText(&text); err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "check/changed.txt", text.String())
+	checkGolden(t, "check/changed-text.txt", text.String())
 	var md bytes.Buffer
 	r.writeMarkdown(&md)
-	checkGolden(t, "check/changed.md", md.String())
+	checkGolden(t, "check/changed-markdown.txt", md.String())
 
 	if !strings.Contains(text.String(), "replays in") || strings.Contains(md.String(), "replays in") {
 		t.Errorf("replays in: text must have it, Markdown must not")

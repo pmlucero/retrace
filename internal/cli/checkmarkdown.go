@@ -55,9 +55,11 @@ func (r checkReport) writeMarkdown(buf *bytes.Buffer) {
 	}
 	changed, more := r.changedPoints()
 	if len(changed) > 0 {
+		// An ordered list, so the summary bullets after it are not read as
+		// more items of the same list.
 		buf.WriteString("\n")
 		for _, c := range changed {
-			fmt.Fprintf(buf, "- %s, %s: %s\n", md(c.session), md(c.where()), md(c.changeText()))
+			fmt.Fprintf(buf, "1. %s, %s: %s\n", md(c.session), md(c.where()), md(c.changeText()))
 		}
 	}
 	if note := moreChangedText(more); note != "" {
