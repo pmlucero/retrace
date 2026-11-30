@@ -33,6 +33,12 @@ func (c *Cassette) Session(ctx context.Context) (Session, error) {
 		return Session{}, fmt.Errorf("reading session of %s: %w", c.path, err)
 	}
 
+	// The schema's CHECK stops retrace writing an unknown mode, but a file
+	// that did not come from retrace may lack it, and replay behavior depends
+	// on the mode (spec §7.2).
+	if !s.Mode.Valid() {
+		return Session{}, fmt.Errorf("reading session of %s: mode %q: %w", c.path, s.Mode, ErrInvalidMode)
+	}
 	if s.CreatedAt, err = parseTime(createdAt); err != nil {
 		return Session{}, fmt.Errorf("reading session of %s: created_at: %w", c.path, err)
 	}
