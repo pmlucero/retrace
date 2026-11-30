@@ -36,7 +36,8 @@ func jsonString(v []byte) bool {
 }
 
 // firstDiff is the first position where a and b differ, or the length of
-// the shorter one when it is a prefix of the other.
+// the shorter one when it is a prefix of the other. Two valid JSON strings
+// never are, but diffValues calls it before it checks that.
 func firstDiff(a, b []rune) int {
 	n := min(len(a), len(b))
 	for i := 0; i < n; i++ {
@@ -81,7 +82,9 @@ func escapeStart(s []rune, start int) int {
 }
 
 // escapeLen is the length of the escape sequence that starts at s[i], a
-// backslash. A truncated or malformed sequence counts as what is there.
+// backslash. The caller has checked that the value is valid JSON, so a
+// truncated or malformed sequence cannot happen; the branches for it are
+// defensive and count it as what is there.
 func escapeLen(s []rune, i int) int {
 	if i+1 >= len(s) || s[i+1] != 'u' {
 		return min(2, len(s)-i)
