@@ -265,7 +265,8 @@ func writePoint(w io.Writer, p diff.Point) {
 	fmt.Fprintf(w, "✗ first divergence at step %d, event %s\n", p.Step, kind)
 	fmt.Fprintf(w, "    A  %s\n    B  %s\n", pointEvent(p, p.A, "B"), pointEvent(p, p.B, "A"))
 	for _, e := range p.Diff.Entries {
-		fmt.Fprintf(w, "       - %s: %s → %s\n", printable(e.Path), diffValue(e.Expected), diffValue(e.Received))
+		expected, received := diffValues(e.Expected, e.Received)
+		fmt.Fprintf(w, "       - %s: %s → %s\n", printable(e.Path), expected, received)
 	}
 	if p.Diff.MorePaths {
 		fmt.Fprintf(w, "       … more paths differ\n")

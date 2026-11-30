@@ -33,7 +33,8 @@ func (r divergenceReport) write(w io.Writer) {
 	}
 	fmt.Fprintf(w, "  first miss: %s\n", printable(miss))
 	for _, e := range r.first.Diff {
-		fmt.Fprintf(w, "    %s: %s → %s\n", printable(e.Path), diffValue(e.Expected), diffValue(e.Received))
+		expected, received := diffValues(e.Expected, e.Received)
+		fmt.Fprintf(w, "    %s: %s → %s\n", printable(e.Path), expected, received)
 	}
 	switch {
 	case len(r.first.Diff) == 0:
