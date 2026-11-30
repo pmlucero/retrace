@@ -14,6 +14,13 @@ import (
 // Tx appends to a cassette inside one transaction. Get one from Cassette.Write.
 type Tx struct {
 	tx *sql.Tx
+	// chunkStmt and blobStmt are prepared on first use and reused for the rest
+	// of the transaction: a streamed response writes hundreds of chunks in one
+	// batch, and re-parsing the INSERT per row dominated the cost. database/sql
+	// closes statements prepared on a Tx when it commits or rolls back, and
+	// every Tx (Cassette.Write, Cassette.ReplaceEvents) wraps a sql.Tx that always
+	// ends in one of them, so nothing leaks.
+	chunkStmt, blobStmt *sql.Stmt
 }
 
 // InsertSession writes the session row. A cassette has exactly one.
@@ -115,9 +122,15 @@ func (t *Tx) PutBlob(ctx context.Context, data []byte) (string, error) {
 		data = []byte{} // the driver would store nil as NULL, which data does not allow
 	}
 	key := BlobKey(data)
-	_, err := t.tx.ExecContext(ctx,
-		`INSERT INTO blobs (sha256, size, data) VALUES (?, ?, ?) ON CONFLICT (sha256) DO NOTHING`,
-		key, len(data), data)
+	if t.blobStmt == nil {
+		s, err := t.tx.PrepareContext(ctx,
+			`INSERT INTO blobs (sha256, size, data) VALUES (?, ?, ?) ON CONFLICT (sha256) DO NOTHING`)
+		if err != nil {
+			return "", fmt.Errorf("preparing blob insert: %w", err)
+		}
+		t.blobStmt = s
+	}
+	_, err := t.blobStmt.ExecContext(ctx, key, len(data), data)
 	if err != nil {
 		return "", fmt.Errorf("storing blob %s: %w", key, err)
 	}
@@ -201,9 +214,15 @@ func (t *Tx) interactionState(ctx context.Context, id int64) (startedAt time.Tim
 
 // AppendChunk stores one raw SSE event of a streamed response.
 func (t *Tx) AppendChunk(ctx context.Context, ch Chunk) error {
-	_, err := t.tx.ExecContext(ctx,
-		`INSERT INTO chunks (interaction_id, idx, offset_ms, data) VALUES (?, ?, ?, ?)`,
-		ch.InteractionID, ch.Index, ch.OffsetMillis, ch.Data)
+	if t.chunkStmt == nil {
+		s, err := t.tx.PrepareContext(ctx,
+			`INSERT INTO chunks (interaction_id, idx, offset_ms, data) VALUES (?, ?, ?, ?)`)
+		if err != nil {
+			return fmt.Errorf("preparing chunk insert: %w", err)
+		}
+		t.chunkStmt = s
+	}
+	_, err := t.chunkStmt.ExecContext(ctx, ch.InteractionID, ch.Index, ch.OffsetMillis, ch.Data)
 	if err != nil {
 		return fmt.Errorf("appending chunk %d of interaction %d: %w", ch.Index, ch.InteractionID, err)
 	}
