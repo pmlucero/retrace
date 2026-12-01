@@ -8,7 +8,7 @@
 
 **Record, replay and diff AI agent sessions. Swap the model, freeze the tools, see exactly where behavior diverges.**
 
-> **Status: MVP complete.** retrace records sessions of agents that talk to the LLM and to MCP servers, replays them in all three modes, inspects and diffs them, and checks a whole corpus as a CI gate. The latest release is v0.2.0. See [Project status](#project-status).
+> **Status: MVP complete.** retrace records sessions of agents that talk to the LLM and to MCP servers, replays them in all three modes, inspects and diffs them, and checks a whole corpus as a CI gate. The latest release is v0.3.0. See [Project status](#project-status).
 
 ![Terminal recording of the retrace demo: record a session with Haiku and two MCP servers, replay it exactly and diff it (trajectories identical), then replay it against a changed shipping server and diff it (first divergence at step 2: the track_package result changed from in_transit to delayed).](docs/assets/demo.gif)
 
@@ -121,6 +121,20 @@ When a replay hits something that was never recorded, retrace stops by default (
 | `0` | every replay `identical` | |
 | `2` | usage error | |
 
+For each divergence point, the text output and the `--markdown` file show the step, event kind, tool and first difference, formatted as in the divergence report (needs v0.3.0 or later; `--format json` is unchanged). Output from the test fixtures (trimmed):
+
+```text
+retrace check  swap-model (claude-haiku-4-5)  repeat 3  3 sessions
+
+  short            1 identical
+  checkout-split   3 diverged  step 3 tool_use search_orders (2), step 5 tool_use markup (1)
+  invoice-lookup   3 diverged  step 1 tool_use get_invoice (2), step 2 tool_use lookup (1)
+      step 2 tool_use lookup: $.year: 2025 → 2026
+
+sessions     2 diverged, 1 identical
+replays      6 diverged, 1 identical
+```
+
 A minimal GitHub Actions job, with the corpus committed in `cassettes/`:
 
 ```yaml
@@ -141,7 +155,7 @@ jobs:
         run: retrace --dir cassettes check --recorded-command --cwd . --markdown "$GITHUB_STEP_SUMMARY"
 ```
 
-- `check` needs retrace v0.2.0 or later.
+- `check` needs retrace v0.2.0 or later. The text and Markdown output show what changed at each divergence point, not only where, from v0.3.0.
 - `--format json` prints one JSON document that validates against [docs/schema/check.v1.json](docs/schema/check.v1.json).
 - `--cwd .` reruns each recorded argv inside the checkout under test, so record with relative paths and commands on `PATH`. An argv with an absolute path still needs that path on the runner.
 - `swap-model` calls the real API: pass `ANTHROPIC_API_KEY` as a secret and set `--max-cost`. `--repeat <n>` replays each session `n` times. The cost is an estimate from retrace's price table, and `--max-cost` limits what starts, not what the API bills.
@@ -200,6 +214,9 @@ retrace check --model <other-model> --repeat 3 --max-cost 2 -- python agent.py
 retrace ls
 retrace show checkout
 retrace show checkout --raw 1
+
+# What should I change before re-running it?
+retrace show checkout --insights
 ```
 
 > ⚠️ Cassettes store prompts and tool outputs verbatim. Auth headers are always redacted, but review a cassette before sharing it. Bodies are stored unredacted unless you pass `--redact <jsonpath>`; `record` warns when you do not.
@@ -213,9 +230,10 @@ retrace follows **Spec-Driven Development**: vision, spec and ADRs first, code a
 | 0 | Vision, core spec, ADRs, repo conventions | Done |
 | MVP | Record (LLM + MCP), exact replay, swap-model with `strict`, terminal diff, demo agent with two MCP servers | **Done** (first release: v0.1.0) |
 | v0.2 | `retrace check`: replay a whole corpus against one change, as a CI gate | **Done** (v0.2.0) |
+| v0.3 | `show --insights` (deterministic findings per session); `check` shows what changed at each divergence | **Done** (v0.3.0) |
 | Later | Web UI (sequence view, tool topology, model diff), more divergence strategies, more providers and transports | Planned |
 
-The MVP milestones (M0–M7) are done (v0.1.0), and v0.2.0 adds `retrace check`. retrace can record an agent that talks to the LLM and to MCP servers over Streamable HTTP with `retrace record`, and replay that session with `retrace run <id>` in any of the three modes:
+The MVP milestones (M0–M7) are done (v0.1.0), v0.2.0 adds `retrace check` and v0.3.0 adds `show --insights`. retrace can record an agent that talks to the LLM and to MCP servers over Streamable HTTP with `retrace record`, and replay that session with `retrace run <id>` in any of the three modes:
 
 - `exact` serves every LLM and MCP answer from the cassette, offline.
 - `swap-model` (`--model`) forwards LLM requests with the model rewritten and serves MCP from the cassette.
@@ -233,6 +251,18 @@ checkout               2026-10-23 09:30:00  record                completed     
 ```
 
 `+gaps` marks a session whose event log lost events while it was recorded, so its steps and totals are incomplete. `retrace show <id>` prints a session's summary and its timeline of events, `--json` emits the events as JSONL, and `--raw <interaction-id>` dumps one interaction as stored, after redaction: headers, bodies and SSE chunks with their offsets.
+
+`retrace show <id> --insights` replaces the summary and the timeline with findings about the session. Deterministic rules read only its events and report facts with their evidence, never a score: `truncated-response`, `cost-hotspot`, `duplicate-tool-call`, `tool-error-retry` and `no-prompt-cache`. It makes no network request and exits `0` with or without findings. `--json` prints one document that validates against [docs/schema/insights.v1.json](docs/schema/insights.v1.json). Output from the test fixtures (the last line is cut):
+
+```text
+$ retrace show s1 --insights
+s1  5 findings
+seq 1   no-prompt-cache      6 of 6 responses sent 4096+ input tokens with no prompt cache: 30000 tokens (seq 1, 2, 3, 4, 5, …)
+seq 6   cost-hotspot         80.0% of the session's estimated cost ($0.20 of $0.25 est., 6 responses)
+seq 6   truncated-response   stop_reason max_tokens after 4096 output tokens (claude-sonnet-4-5)
+seq 12  duplicate-tool-call  shop search called 2 times with identical arguments (seq 10, 12)
+seq 16  tool-error-retry     shop get called again with identical arguments after it failed at seq 14: 404: not found xxxx…
+```
 
 `retrace diff <a> <b>` compares the trajectories of two sessions and reports the first divergence. It exits `0` when they are identical, `1` when they diverge and `2` on an error, like `diff(1)`:
 
@@ -264,13 +294,14 @@ The proxy answers `403` to a request whose `Host` does not name its listen addre
 - An agent that runs in a browser or in a desktop application's web view cannot be recorded or replayed, because it sends those headers. The same holds for any runtime that does.
 - `host.docker.internal` is rejected. An agent in a container uses the IP address that name resolves to instead (IP literals are accepted; no `--listen-unsafe` is needed for a loopback-bound proxy that Docker Desktop forwards to).
 
-The first release, v0.1.0, ships the MVP ([#22](https://github.com/pmlucero/retrace/issues/22)). See the [MVP plan](docs/plan/mvp.md). v0.2.0 adds `retrace check` ([#181](https://github.com/pmlucero/retrace/issues/181)).
+The first release, v0.1.0, ships the MVP ([#22](https://github.com/pmlucero/retrace/issues/22)). See the [MVP plan](docs/plan/mvp.md). v0.2.0 adds `retrace check` ([#181](https://github.com/pmlucero/retrace/issues/181)), and v0.3.0 adds `show --insights` and the what-changed lines of `check`.
 
 ## Documentation
 
 - [Vision](docs/vision.md): the problem, principles, non-goals and positioning.
 - [Core spec](docs/spec/core.md): modes, matching, the cassette data model, diff, CLI and acceptance criteria.
 - [Spec §9.9, `retrace check`](docs/spec/core.md#99-retrace-check) and [ADR 0015](docs/adr/0015-corpus-check-command.md), with the [JSON schema](docs/schema/check.v1.json).
+- [Spec §9.6.1, `show --insights`](docs/spec/core.md#961-insights) and [ADR 0018](docs/adr/0018-session-insights.md), with the [JSON schema](docs/schema/insights.v1.json).
 - [Architecture decisions](docs/adr/README.md).
 - [MVP plan](docs/plan/mvp.md): milestones and the order of implementation.
 - [Architecture diagram](docs/architecture/README.md): the overview above, with its source.
