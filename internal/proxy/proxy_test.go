@@ -344,7 +344,7 @@ func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { ret
 
 // spec §3.5, #204: the stored error is redacted, the agent's 502 is not.
 func TestProxyRedactsURLsInStoredErrorsOnly(t *testing.T) {
-	const raw = "https://u:p@h/x?access_token=abc"
+	const raw = "https://u:p@h/x?access_token=abc" //nolint:gosec // G101: a fake credential
 	h := newHarnessOpts(t, nil, harnessOptions{
 		transport: failingTransport{fmt.Errorf("x: %w", &url.Error{Op: "Get", URL: raw, Err: io.EOF})},
 	})

@@ -13,7 +13,7 @@ import (
 // spec §3.5, #204
 func TestErrorText(t *testing.T) {
 	r := NewRules(nil, nil)
-	ue := &url.Error{Op: "Get", URL: "https://u:p@h/x?access_token=abc&q=1#id_token=y", Err: io.EOF}
+	ue := &url.Error{Op: "Get", URL: "https://u:p@h/x?access_token=abc&q=1#id_token=y", Err: io.EOF} //nolint:gosec // G101: a fake credential
 	tests := []struct {
 		name string
 		err  error
@@ -24,6 +24,7 @@ func TestErrorText(t *testing.T) {
 		{"url error", ue, []string{`Get "https://REDACTED@h/x?`, "q=1", "EOF"}, []string{"u:p", "abc", "id_token=y"}},
 		{"wrapped url error", fmt.Errorf("x: %w", ue), []string{"x: Get ", "q=1", "EOF"}, []string{"u:p", "abc", "id_token=y"}},
 		{"unparsable url is masked", &url.Error{Op: "Get", URL: "ht tp://u:p@h/%zz?access_token=abc", Err: io.EOF}, []string{"[REDACTED:"}, []string{"u:p", "abc"}},
+		// Pins the documented limit: only the *url.Error URL is redacted.
 		{"text outside the url error is not scanned", fmt.Errorf("see https://h/?access_token=abc: %w", io.EOF), []string{"access_token=abc"}, nil},
 	}
 	for _, tc := range tests {
