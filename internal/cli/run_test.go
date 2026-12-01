@@ -238,8 +238,14 @@ func TestRunWarnsAboutUnconsumedInteractions(t *testing.T) {
 	if r.code != ExitOK {
 		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
-	if e := r.stderr.String(); !strings.Contains(e, "never replayed") || !strings.Contains(e, "count=2") || !strings.Contains(e, "first=\"[2 3]\"") {
-		t.Errorf("stderr lacks the unconsumed warning with count and ids:\n%s", e)
+	e := r.stderr.String()
+	for _, want := range []string{
+		"never replayed", "count=2", `first_interaction_ids="[2 3]"`,
+		`first_upstreams="[anthropic anthropic]"`, `hint="inspect one with: retrace show s --raw 2"`,
+	} {
+		if !strings.Contains(e, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, e)
+		}
 	}
 }
 

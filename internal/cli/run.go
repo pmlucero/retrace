@@ -240,20 +240,26 @@ func runRun(ctx context.Context, env *Env, args []string) int {
 		divergenceReport{source: opts.source, replay: res.ID, first: res.First, misses: res.Misses,
 			droppedEvents: res.Run.Stats.DroppedEvents}.write(env.Stderr)
 	}
-	warnUnconsumed(env, res.Unconsumed)
+	warnUnconsumed(env, opts.source, res.Unconsumed)
 	log.Info("session replayed", "session", res.ID, "source", opts.source, "status", res.Run.Status, "cassette", res.Path)
 	return sessionExitCode(res.Run)
 }
 
 // warnUnconsumed reports recorded interactions that the replay never served
-// (spec §4.4). It is a warning, not an error.
-func warnUnconsumed(env *Env, unconsumed []cassette.Interaction) {
+// (spec §4.4). It is a warning, not an error. The ids are interaction ids in
+// the source session; the hint shows how to dump the first one.
+func warnUnconsumed(env *Env, source string, unconsumed []cassette.Interaction) {
 	if len(unconsumed) == 0 {
 		return
 	}
-	ids := make([]int64, 0, unconsumedShown)
-	for _, in := range unconsumed[:min(len(unconsumed), unconsumedShown)] {
+	n := min(len(unconsumed), unconsumedShown)
+	ids := make([]int64, 0, n)
+	upstreams := make([]string, 0, n)
+	for _, in := range unconsumed[:n] {
 		ids = append(ids, in.ID)
+		upstreams = append(upstreams, in.Upstream)
 	}
-	env.Logger.Warn("some recorded interactions were never replayed", "count", len(unconsumed), "first", ids)
+	hint := fmt.Sprintf("inspect one with: retrace show %s --raw %d", source, ids[0])
+	env.Logger.Warn("some recorded interactions were never replayed", "count", len(unconsumed),
+		"first_interaction_ids", ids, "first_upstreams", upstreams, "hint", hint)
 }
