@@ -1,8 +1,8 @@
 # retrace core specification
 
 - Status: Approved
-- Version: 0.45
-- Last updated: 2026-11-30
+- Version: 0.46
+- Last updated: 2026-12-01
 
 This document specifies the behavior of retrace's MVP: recording, replay modes, the cassette data model, diff and the CLI. Rationale for the main choices lives in the [ADRs](../adr/README.md). This spec references them instead of repeating them.
 
@@ -106,7 +106,7 @@ Header and body redaction are applied before anything is written to disk, as spe
 - A header is redacted when its name, compared case-insensitively, is on the deny-list: `authorization`, `proxy-authorization`, `x-api-key`, `cookie`, `set-cookie`, `apikey`, `auth`, `key`, `password`, `secret`, `sig`, `signature`, `token`, `mcp-session-id`, any name matching `*-token`, `*-secret`, `*-key`, `*-auth`, `*-password`, `*-signature`, `*-credential` or `*apikey`, and any name given with `--redact-header`. Its value becomes `[REDACTED:<sha256-prefix-8>]`.
   - `Mcp-Session-Id` is on the list because an MCP session id can work as a bearer credential for as long as the session is open. Replay needs only to know whether a recorded response carried one (§5 step 3), and a masked value still says it did ([ADR 0016](../adr/0016-redact-mcp-session-ids.md)).
 
-Credentials can also travel in URLs, so the same rule covers every URL retrace stores: the registered MCP server URLs, each interaction's `path`, and the values of the URL-carrying headers `Location`, `Content-Location`, `Referer` and `Link` (each URI reference inside `<…>`), in request and response headers, in record and in every replay mode. Only what is stored is redacted: a forwarded request or response keeps its original URLs.
+Credentials can also travel in URLs, so the same rule covers every URL retrace stores: the registered MCP server URLs, each interaction's `path`, the URL that a failed upstream request's error carries as a structured field (a Go `*url.Error`) when it is stored as text in the interaction's `error`, and the values of the URL-carrying headers `Location`, `Content-Location`, `Referer` and `Link` (each URI reference inside `<…>`), in request and response headers, in record and in every replay mode. Only what is stored is redacted: a forwarded request or response keeps its original URLs. The rest of a stored `error` text is not scanned for URLs. Events derived from an interaction's `error` (§7.4) copy the redacted text.
 
 - Userinfo (`https://user:pass@host`) is replaced with `REDACTED`.
 - A query parameter is redacted when its name, lower-cased and with `_` read as `-`, is on the header deny-list. Its value becomes `[REDACTED:<sha256-prefix-8>]`, and the rest of the URL is kept as it was. So `X-Amz-Signature`, `X-Amz-Credential` and `access_token` are redacted.
@@ -564,6 +564,7 @@ retrace record [--session <id>] [--mcp <name>=<url>]... [--listen <addr>] [--lis
   - Whether an id exists is decided by the cassette file, not by comparing ids, so on a case-insensitive file system `Foo` and `foo` are the same session.
   - A generated id has the form `YYYYMMDD-HHMMSS-xxxx`: local time, then four random lowercase hexadecimal digits. If it already exists, a new random suffix is drawn.
 - `--force`: replaces the cassette of an existing session. The old cassette stays unchanged until the new one holds its session row (§7.2), and the new file then takes its place with an atomic rename. If `record` fails before that, for example because the session row cannot be written, the old session is left as it was. If a step right after the rename fails (removing the old cassette's SQLite log files, or reopening the new cassette), the new cassette is removed as well, and the id is left free.
+  - Concurrent `record` runs for the same id are not supported, with or without `--force`. Each run builds its own cassette, the last one to finish takes the id, and the others keep writing to a file that is no longer linked. Use a different id for each run.
 - `--mcp`: registers an MCP upstream. Repeatable.
 - `--redact`: adds a body redaction rule (§3.5). Repeatable. When `record` starts with no `--redact` rule, it logs one warning on stderr before the agent starts: `bodies are stored unredacted; add --redact <jsonpath> to mask fields`. It is a log line at level `warn`, so `--log-level error` hides it (§9.1); there is no flag of its own. Any `--redact` rule silences it, even one that matches nothing. Header redaction does not count: it is always on.
 - `--redact-header`: adds a header name to the deny-list (§3.5). Repeatable. The name is literal: a name that starts with `*` is a usage error (exit `2`) whose message says that `*` patterns are not accepted on the command line. A user who writes `*-x` expects a pattern and would silently get none. The stored redaction rules (§7.2) also mark patterns with a leading `*`, so a stored literal `*-x` could not be told apart from one.
