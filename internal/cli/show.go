@@ -29,7 +29,7 @@ var showCommand = command{
 	run:     runShow,
 }
 
-const showUsage = `Usage: retrace show <id> [--json] [--raw <interaction-id>]
+const showUsage = `Usage: retrace show <id> [--json] [--raw <interaction-id>] [--insights]
 
 Shows session <id>: its metadata and totals, then a timeline of its events.
 Times are relative to the session's start. Costs are estimates from
@@ -40,7 +40,12 @@ Flags:
   --raw <interaction-id>  dump one interaction as stored, after redaction:
                           its headers, bodies and SSE chunks with their
                           offsets (the interaction_id of an event in --json)
+  --insights              report facts about the session that point at what
+                          to change (with --json: one JSON document)
 `
+
+// droppedEventsWarning is the warning of spec §7.7, with the count.
+const droppedEventsWarning = "warning: the event log is incomplete: %d events were not written, so the totals may be low"
 
 // showArgumentRunes is where show cuts the arguments of an event (spec §9.6).
 const showArgumentRunes = 60
@@ -50,6 +55,7 @@ func runShow(ctx context.Context, env *Env, args []string) int {
 	fs := flag.NewFlagSet("show", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(fs.Output(), showUsage) }
 	asJSON := fs.Bool("json", false, "")
+	insightsFlag := fs.Bool("insights", false, "")
 	var rawID int64
 	fs.Func("raw", "", func(v string) error {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -69,6 +75,9 @@ func runShow(ctx context.Context, env *Env, args []string) int {
 	if rawID != 0 && *asJSON {
 		return usageError(env.Stderr, "--raw and --json cannot be used together")
 	}
+	if rawID != 0 && *insightsFlag {
+		return usageError(env.Stderr, "--raw and --insights cannot be used together")
+	}
 	id := positional[0]
 	if err := cassette.ValidateSessionID(id); err != nil {
 		return usageError(env.Stderr, err.Error())
@@ -87,9 +96,12 @@ func runShow(ctx context.Context, env *Env, args []string) int {
 		env.Logger.Error("cannot read the session", "session", id, "error", err)
 		return ExitError
 	}
-	if *asJSON {
+	switch {
+	case *insightsFlag:
+		err = writeShowInsights(env.Stdout, s, events, *asJSON)
+	case *asJSON:
 		err = writeShowJSON(env.Stdout, events)
-	} else {
+	default:
 		err = writeShowText(env.Stdout, s, events)
 	}
 	if err != nil {
@@ -165,7 +177,7 @@ func writeShowText(w io.Writer, s cassette.Session, events []cassette.Event) err
 	}
 	if s.DroppedEvents > 0 {
 		// Spec §7.7: the steps and totals above come from an incomplete log.
-		fmt.Fprintf(&buf, "\nwarning: the event log is incomplete: %d events were not written, so the totals may be low\n", s.DroppedEvents)
+		fmt.Fprintf(&buf, "\n"+droppedEventsWarning+"\n", s.DroppedEvents)
 	}
 	buf.WriteString("\n")
 
@@ -261,6 +273,12 @@ func showArguments(raw json.RawMessage) string {
 	if json.Compact(&b, raw) == nil {
 		text = b.String()
 	}
+	return cutPrintable(text)
+}
+
+// cutPrintable cuts text after showArgumentRunes runes with "…" and escapes
+// it, in that order (see showArguments).
+func cutPrintable(text string) string {
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	if utf8.RuneCountInString(text) > showArgumentRunes {
 		text = string([]rune(text)[:showArgumentRunes]) + "…"

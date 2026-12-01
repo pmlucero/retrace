@@ -205,6 +205,7 @@ var schemaKeywords = map[string]bool{
 	"$schema": true, "$id": true, "title": true, "description": true, "$defs": true, "$ref": true,
 	"type": true, "properties": true, "required": true,
 	"items": true, "enum": true, "const": true, "minimum": true, "oneOf": true,
+	"exclusiveMinimum": true, "maximum": true, "minItems": true,
 }
 
 func loadDiffSchema(t *testing.T) jsonSchema { return loadSchema(t, diffSchemaPath) }
@@ -301,6 +302,29 @@ func (js jsonSchema) check(at string, s map[string]any, v any) error {
 			x, _ := n.Float64()
 			if lim, _ := m.Float64(); x < lim {
 				return fmt.Errorf("%s: %v is below the minimum %v", at, v, m)
+			}
+		}
+	}
+	if m, ok := s["exclusiveMinimum"].(json.Number); ok {
+		if n, isNum := v.(json.Number); isNum {
+			x, _ := n.Float64()
+			if lim, _ := m.Float64(); x <= lim {
+				return fmt.Errorf("%s: %v is not above %v", at, v, m)
+			}
+		}
+	}
+	if m, ok := s["maximum"].(json.Number); ok {
+		if n, isNum := v.(json.Number); isNum {
+			x, _ := n.Float64()
+			if lim, _ := m.Float64(); x > lim {
+				return fmt.Errorf("%s: %v is above the maximum %v", at, v, m)
+			}
+		}
+	}
+	if m, ok := s["minItems"].(json.Number); ok {
+		if arr, isArr := v.([]any); isArr {
+			if lim, _ := m.Float64(); float64(len(arr)) < lim {
+				return fmt.Errorf("%s: %d items, want at least %v", at, len(arr), m)
 			}
 		}
 	}

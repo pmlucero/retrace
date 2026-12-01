@@ -1,0 +1,4 @@
+u  3 findings
+seq 3  tool-error-retry     srv\x1b[2J\u009b\u202e t\x1b[1m\u009b\u202eool called again with identical arguments after it failed at seq 1: bad\x1b[31m\u009b\u202e
+seq 5  duplicate-tool-call  srv\x1b[2J\u009b\u202e t\x1b[1m\u009b\u202eool called 2 times with identical arguments (seq 3, 5)
+seq 7  truncated-response   stop_reason max_tokens after 5 output tokens (m\x1b\u009b\u202e)
