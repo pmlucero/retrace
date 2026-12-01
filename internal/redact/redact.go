@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -284,6 +285,23 @@ func (r *Rules) URL(u *url.URL) string {
 		}
 	}
 	return c.String()
+}
+
+// ErrorText returns err's text for storage (spec §3.5). If the error chain
+// holds a *url.Error, that error's URL is redacted by the URL rules; the rest
+// of the text is not scanned for URLs. The caller keeps err for anything sent
+// to the agent: only what is stored is redacted.
+func (r *Rules) ErrorText(err error) string {
+	text := err.Error()
+	var ue *url.Error
+	if !errors.As(err, &ue) || ue.URL == "" {
+		return text
+	}
+	redacted := mask(ue.URL)
+	if u, perr := url.Parse(ue.URL); perr == nil {
+		redacted = r.URL(u)
+	}
+	return strings.ReplaceAll(text, ue.URL, redacted)
 }
 
 // HasMarker reports whether u holds what URL writes in place of a

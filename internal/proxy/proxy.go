@@ -222,12 +222,13 @@ func (p *Proxy) onResponse(resp *http.Response) error {
 // before the response arrives.
 func (p *Proxy) onError(w http.ResponseWriter, r *http.Request, err error) {
 	ex := exchangeOf(r)
-	msg := err.Error()
+	stored := p.redact.ErrorText(err) // spec §3.5: only the stored copy is redacted
+	msg := stored
 	if errors.Is(err, context.Canceled) {
 		msg = "the agent closed the connection before the response arrived"
 	}
 	ex.fail(msg)
-	p.log.Warn("upstream request failed", "interaction", ex.id, "error", err)
+	p.log.Warn("upstream request failed", "interaction", ex.id, "error", stored)
 	httpx.UpstreamFailed(w, err.Error())
 }
 

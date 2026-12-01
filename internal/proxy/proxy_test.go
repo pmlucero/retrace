@@ -337,6 +337,36 @@ func TestProxyRecordsAnUnreachableUpstream(t *testing.T) {
 	}
 }
 
+// failingTransport fails every request with err.
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// spec §3.5, #204: the stored error is redacted, the agent's 502 is not.
+func TestProxyRedactsURLsInStoredErrorsOnly(t *testing.T) {
+	const raw = "https://u:p@h/x?access_token=abc" //nolint:gosec // G101: a fake credential
+	h := newHarnessOpts(t, nil, harnessOptions{
+		transport: failingTransport{fmt.Errorf("x: %w", &url.Error{Op: "Get", URL: raw, Err: io.EOF})},
+	})
+	resp, err := post(h.server.URL+"/llm/anthropic/v1/messages", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(body), raw) {
+		t.Errorf("agent got %d %q, want 502 with the original URL", resp.StatusCode, body)
+	}
+	all := h.interactions()
+	if len(all) != 1 || all[0].Error == nil {
+		t.Fatalf("interactions = %+v, want one with an error", all)
+	}
+	got := *all[0].Error
+	if strings.Contains(got, "u:p") || strings.Contains(got, "abc") || !strings.Contains(got, "REDACTED") {
+		t.Errorf("stored error = %q, want the URL redacted", got)
+	}
+}
+
 func TestProxyRecordsAStreamTheAgentAbandons(t *testing.T) {
 	h := newHarness(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

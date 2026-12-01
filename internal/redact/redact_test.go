@@ -1,11 +1,51 @@
 package redact
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 )
+
+// spec §3.5, #204
+func TestErrorText(t *testing.T) {
+	r := NewRules(nil, nil)
+	ue := &url.Error{Op: "Get", URL: "https://u:p@h/x?access_token=abc&q=1#id_token=y", Err: io.EOF} //nolint:gosec // G101: a fake credential
+	tests := []struct {
+		name string
+		err  error
+		want []string // substrings that must appear
+		gone []string // substrings that must not appear
+	}{
+		{"plain error is unchanged", errors.New("dial tcp 1.2.3.4:443: refused"), []string{"dial tcp 1.2.3.4:443: refused"}, nil},
+		{"url error", ue, []string{`Get "https://REDACTED@h/x?`, "q=1", "EOF"}, []string{"u:p", "abc", "id_token=y"}},
+		{"wrapped url error", fmt.Errorf("x: %w", ue), []string{"x: Get ", "q=1", "EOF"}, []string{"u:p", "abc", "id_token=y"}},
+		{"unparsable url is masked", &url.Error{Op: "Get", URL: "ht tp://u:p@h/%zz?access_token=abc", Err: io.EOF}, []string{"[REDACTED:"}, []string{"u:p", "abc"}},
+		// Pins the documented limit: only the *url.Error URL is redacted.
+		{"text outside the url error is not scanned", fmt.Errorf("see https://h/?access_token=abc: %w", io.EOF), []string{"access_token=abc"}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := r.ErrorText(tc.err)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("ErrorText = %q, want it to contain %q", got, w)
+				}
+			}
+			for _, g := range tc.gone {
+				if strings.Contains(got, g) {
+					t.Errorf("ErrorText = %q, must not contain %q", got, g)
+				}
+			}
+		})
+	}
+	if !strings.Contains(ue.Error(), "u:p") {
+		t.Error("ErrorText must not modify the original error")
+	}
+}
 
 // AC-06 (header level; the record test scans the cassette file's bytes)
 func TestRulesHeaders(t *testing.T) {
