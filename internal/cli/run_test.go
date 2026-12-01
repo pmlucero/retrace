@@ -241,7 +241,7 @@ func TestRunWarnsAboutUnconsumedInteractions(t *testing.T) {
 	e := r.stderr.String()
 	for _, want := range []string{
 		"never replayed", "count=2", `first_interaction_ids="[2 3]"`,
-		`first_upstreams="[anthropic anthropic]"`, `hint="list them with: retrace show --raw s"`,
+		`first_upstreams="[anthropic anthropic]"`, `hint="inspect one with: retrace show s --raw 2"`,
 	} {
 		if !strings.Contains(e, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, e)

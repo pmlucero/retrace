@@ -247,7 +247,7 @@ func runRun(ctx context.Context, env *Env, args []string) int {
 
 // warnUnconsumed reports recorded interactions that the replay never served
 // (spec §4.4). It is a warning, not an error. The ids are interaction ids in
-// the source session; source (when known) is used in the hint.
+// the source session; the hint shows how to dump the first one.
 func warnUnconsumed(env *Env, source string, unconsumed []cassette.Interaction) {
 	if len(unconsumed) == 0 {
 		return
@@ -259,10 +259,7 @@ func warnUnconsumed(env *Env, source string, unconsumed []cassette.Interaction) 
 		ids = append(ids, in.ID)
 		upstreams = append(upstreams, in.Upstream)
 	}
-	hint := "list them with retrace show --raw"
-	if source != "" {
-		hint = "list them with: retrace show --raw " + source
-	}
+	hint := fmt.Sprintf("inspect one with: retrace show %s --raw %d", source, ids[0])
 	env.Logger.Warn("some recorded interactions were never replayed", "count", len(unconsumed),
 		"first_interaction_ids", ids, "first_upstreams", upstreams, "hint", hint)
 }
