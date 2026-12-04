@@ -88,7 +88,7 @@ jobs:
           persist-credentials: false
 
       # Coverage for the reviewer (docs/review-guidelines.md, Tests).
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           # issue_comment runs on the default branch, so a cache saved here
@@ -181,7 +181,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_REF...$HEAD_SHA" \
             -H "Accept: application/vnd.github.diff" > .review-context/pr.diff
 
-      - uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8 # v1.0.275
+      - uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
         if: steps.context.outputs.moved != 'true'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
